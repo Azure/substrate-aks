@@ -83,7 +83,7 @@ func TestCloudPreflightRetryChecksOnlyAdditionalCapacity(t *testing.T) {
 				{contains: "aks get-versions", output: availableAKS}}
 			if count == 2 {
 				replies = append(replies, skuReply(c.AKS.WorkerPool.VMSize),
-					reply{contains: "vm list-usage", output: `[{"name":{"value":"cores"},"currentValue":"8","limit":"16"},{"name":{"value":"StandardDsv6Family"},"currentValue":"8","limit":"16"}]`})
+					reply{contains: "vm list-usage", output: `[{"name":{"value":"cores"},"currentValue":"8","limit":"20"},{"name":{"value":"StandardDsv6Family"},"currentValue":"8","limit":"20"}]`})
 			}
 			if err := (App{Config: c, Runner: script(t, replies...)}).CloudPreflight(t.Context()); err != nil {
 				t.Fatal(err)
@@ -113,15 +113,17 @@ func TestCloudPreflightDoesNotCreditDifferentWorkerSKU(t *testing.T) {
 	old := testConfig(t)
 	c := old
 	c.AKS.WorkerPool.VMSize = "Standard_D8s_v6"
-	sku := skuReply(c.AKS.WorkerPool.VMSize)
-	sku.output = strings.Replace(sku.output, `"value":"4"`, `"value":"8"`, 1)
+	worker := skuReply(c.AKS.WorkerPool.VMSize)
+	worker.output = strings.Replace(worker.output, `"value":"4"`, `"value":"8"`, 1)
+	sku := skuReply(c.AKS.SystemPool.VMSize)
+	sku.output = strings.TrimSuffix(sku.output, "]}") + "," + strings.TrimPrefix(worker.output, `{"value":[`)
 	replies := []reply{accountReply(c), targetReply(), {contains: "group exists", output: "true"}, ownerReply(c),
 		clusterReply(old), operatorRecordReply(old),
 		{contains: "/subscriptions/" + c.Azure.SubscriptionID + "/providers/Microsoft.Authorization/permissions?", output: allCloudPermissions},
 		{contains: "/resourceGroups/" + c.Azure.ResourceGroup + "/providers/Microsoft.Authorization/permissions?", output: allCloudPermissions},
 		{contains: "aks get-versions", output: availableAKS}, sku,
 		{contains: "vm list-usage", output: `[{"name":{"value":"cores"},"currentValue":8,"limit":15},{"name":{"value":"StandardDsv6Family"},"currentValue":8,"limit":15}]`}}
-	if err := (App{Config: c, Runner: script(t, replies...)}).CloudPreflight(t.Context()); err == nil || !strings.Contains(err.Error(), "16 additional required") {
+	if err := (App{Config: c, Runner: script(t, replies...)}).CloudPreflight(t.Context()); err == nil || !strings.Contains(err.Error(), "20 additional required") {
 		t.Fatalf("resizing incorrectly reused the old pool's CPU quota: %v", err)
 	}
 }
@@ -208,6 +210,7 @@ func TestCloudPreflightMatchesSKUNamesCaseInsensitively(t *testing.T) {
 	}
 }
 
+// Growing one pool still reserves a surge node for the unchanged pool.
 func TestCloudPreflightSystemCountUsesAdditionalCapacity(t *testing.T) {
 	original := testConfig(t)
 	c := original
@@ -219,8 +222,8 @@ func TestCloudPreflightSystemCountUsesAdditionalCapacity(t *testing.T) {
 		{contains: "aks get-versions", output: availableAKS}, skuReply(c.AKS.SystemPool.VMSize),
 		{contains: "vm list-usage", output: `[{"name":{"value":"cores"},"currentValue":8,"limit":15},{"name":{"value":"StandardDsv6Family"},"currentValue":8,"limit":15}]`}}
 	err := (App{Config: c, Runner: script(t, replies...)}).CloudPreflight(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "12 additional required") {
-		t.Fatalf("system pool scaling did not count only additional nodes: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "16 additional required") {
+		t.Fatalf("system pool scaling did not count only additional nodes plus a surge node per pool: %v", err)
 	}
 }
 

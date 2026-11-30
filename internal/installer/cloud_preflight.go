@@ -145,21 +145,25 @@ func (a App) CloudPreflight(ctx context.Context) error {
 	needed := map[string]int64{}
 	total := int64(0)
 	var skuCatalog []byte
-	for _, pool := range []struct {
+	pools := []struct {
 		name, field, size string
 		count             int
 	}{{"system", "aks.systemPool.vmSize", a.Config.AKS.SystemPool.VMSize, a.Config.AKS.SystemPool.Count},
-		{"microvm", "aks.workerPool.vmSize", a.Config.AKS.WorkerPool.VMSize, a.Config.AKS.WorkerPool.Count}} {
-		count := pool.count
+		{"microvm", "aks.workerPool.vmSize", a.Config.AKS.WorkerPool.VMSize, a.Config.AKS.WorkerPool.Count}}
+	growing := false
+	for i, pool := range pools {
 		if cluster != nil {
 			for _, existing := range cluster.AgentPoolProfiles {
 				if existing.Name == pool.name && strings.EqualFold(existing.VMSize, pool.size) {
-					count = max(0, count-existing.Count)
+					pools[i].count = max(0, pool.count-existing.Count)
 				}
 			}
 		}
-		if count == 0 {
-			continue
+		growing = growing || pools[i].count > 0
+	}
+	for _, pool := range pools {
+		if !growing {
+			break
 		}
 		a.progress("Checking availability and CPU requirements for %s", pool.size)
 		if skuCatalog == nil {
@@ -173,8 +177,9 @@ func (a App) CloudPreflight(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		// Upgrades add one node of this size (maxSurge 1 in infra/resources.bicep).
-		additional := int64(count+1) * cpus
+		// Upgrades add one node of each pool's size (maxSurge 1 in
+		// infra/resources.bicep), including pools that do not grow.
+		additional := int64(pool.count+1) * cpus
 		needed[strings.ToLower(family)] += additional
 		total += additional
 	}

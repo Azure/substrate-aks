@@ -316,9 +316,10 @@ access uses separate identities and does not depend on this optional grant.
 Region names are checked against the subscription's region list. Before
 provisioning the registry, setup also checks the AKS version, VM size
 availability, regional and VM-family CPU quota, and the deployment and
-role-assignment permissions it can discover. On retries, only the additional CPU,
-plus one surge node for each pool that grows, is counted against quota. Run `doctor NAME --azure` for the same
-read-only checks.
+role-assignment permissions it can discover. On retries, quota is checked only
+when a pool grows; it then counts the additional CPU plus one surge node for every
+pool, including unchanged ones. Run `doctor NAME --azure` for the same read-only
+checks.
 
 These checks are a snapshot, not a reservation or a complete authorization proof.
 Capacity, conditional roles, deny policies, provider validation, and KVM
