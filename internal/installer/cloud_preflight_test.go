@@ -95,7 +95,7 @@ func TestCloudPreflightMicroVMRestoreRisk(t *testing.T) {
 				if err == nil {
 					t.Fatal("risky pool was accepted")
 				}
-				for _, term := range []string{"TSC", "snapshot restore", "_v6", "allowMixedCpuGenerations", tc.size, "existing pool", "destroy and recreate"} {
+				for _, term := range []string{"TSC", "snapshot restore", "x86 D, E or F series _v6 or _v7 size, for example Standard_D4s_v6", "allowMixedCpuGenerations", tc.size, "existing pool", "destroy and recreate"} {
 					if !strings.Contains(err.Error(), term) {
 						t.Errorf("error %q lacks %q", err, term)
 					}
@@ -116,7 +116,7 @@ func TestCloudPreflightMicroVMRestoreRisk(t *testing.T) {
 				t.Fatalf("unexpected warnings: %s", warnings)
 			}
 			if tc.warn {
-				for _, term := range []string{"TSC", "snapshot restore", "_v6", "allowMixedCpuGenerations", tc.size} {
+				for _, term := range []string{"TSC", "snapshot restore", "x86 D, E or F series _v6 or _v7 size, for example Standard_D4s_v6", "allowMixedCpuGenerations", tc.size} {
 					if !strings.Contains(warnings, term) {
 						t.Errorf("warning %q lacks %q", warnings, term)
 					}
