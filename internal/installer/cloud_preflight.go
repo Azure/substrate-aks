@@ -177,6 +177,11 @@ func (a App) CloudPreflight(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if pool.name == "system" {
+			if err := systemSKUFits(skuCatalog, pool.size, pool.field, cpus); err != nil {
+				return err
+			}
+		}
 		// Upgrades add one node of each pool's size (maxSurge 1 in
 		// infra/resources.bicep), including pools that do not grow.
 		additional := int64(pool.count+1) * cpus
@@ -334,6 +339,37 @@ func (a App) cloudSKU(data []byte, size, field string) (string, int64, error) {
 		return "", 0, fmt.Errorf("VM SKU %s has no usable CPU/family information", size)
 	}
 	return "", 0, fmt.Errorf("VM SKU %s is not available in %s", size, a.Config.Azure.Location)
+}
+
+// systemSKUFits checks AKS's system pool minimum of 4 vCPUs and 4 GB of memory.
+func systemSKUFits(data []byte, size, field string, cpus int64) error {
+	var skus []struct {
+		Name         string
+		Capabilities []struct{ Name, Value string }
+	}
+	if err := json.Unmarshal(data, &skus); err != nil {
+		return fmt.Errorf("reading VM SKU %s: %w", size, err)
+	}
+	for _, sku := range skus {
+		if !strings.EqualFold(sku.Name, size) {
+			continue
+		}
+		for _, capability := range sku.Capabilities {
+			if capability.Name != "MemoryGB" {
+				continue
+			}
+			memory, err := strconv.ParseFloat(capability.Value, 64)
+			if err != nil || !(memory > 0) {
+				return fmt.Errorf("VM SKU %s has invalid memory capability", size)
+			}
+			if cpus < 4 || memory < 4 {
+				return fmt.Errorf("VM size %s has %d vCPUs and %g GB of memory, but AKS system pools need at least 4 vCPUs and 4 GB; set %s to a larger size such as %s", size, cpus, memory, field, DefaultSystemVMSize)
+			}
+			return nil
+		}
+		break
+	}
+	return fmt.Errorf("VM SKU %s has no memory information, so the AKS system pool minimum is unverified; set %s to another size", size, field)
 }
 
 // ephemeralOSDiskFits checks that size supports ephemeral OS disks and that

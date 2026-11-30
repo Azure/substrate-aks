@@ -138,7 +138,7 @@ API server and router replicas.
 
 | Field | Default | Limits |
 | --- | --- | --- |
-| `aks.systemPool.vmSize` | `Standard_D4s_v6` | An explicit Linux/amd64 (x86-64) `Standard_*` Azure VM size available in the region, other than B-series, which AKS does not support for system pools; regional availability alone does not establish compatibility |
+| `aks.systemPool.vmSize` | `Standard_D4s_v6` | An explicit Linux/amd64 (x86-64) `Standard_*` Azure VM size available in the region with at least 4 vCPUs and 4 GB of memory, other than B-series, which AKS does not support for system pools; regional availability alone does not establish compatibility |
 | `aks.systemPool.count` | `1` | 1-154 nodes |
 
 `plan` and `provision` refuse to change the system pool's VM size on an existing
@@ -222,6 +222,10 @@ Preflight checks that the size is offered in the region and that regional and
 VM-family vCPU quota covers both pools. Upgrades need quota for one extra node
 of each pool's size, so preflight also counts one surge node per pool; request
 more quota before provisioning a large pool.
+
+AKS requires system pool nodes with at least 4 vCPUs and 4 GB of memory.
+Preflight refuses a smaller `aks.systemPool.vmSize`, and refuses it when the
+catalog entry lists no memory.
 
 Both pools need x64 sizes. Preflight refuses a size whose regional SKU catalog
 entry lists another CPU architecture, and refuses it when the entry lists no

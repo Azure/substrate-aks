@@ -15,7 +15,7 @@ const skuCatalogQuery = "{value:value[?resourceType=='virtualMachines'].{name:na
 
 func skuReply(size string) reply {
 	return reply{contains: "/providers/Microsoft.Compute/skus?", output: fmt.Sprintf(
-		`{"value":[{"name":%q,"family":"StandardDsv6Family","capabilities":[{"name":"vCPUs","value":"4"},{"name":"CpuArchitectureType","value":"x64"}],"restrictions":[{"type":"Zone","values":["eastus2"],"restrictionInfo":{"zones":["3"]}}]}]}`, size)}
+		`{"value":[{"name":%q,"family":"StandardDsv6Family","capabilities":[{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"16"},{"name":"CpuArchitectureType","value":"x64"}],"restrictions":[{"type":"Zone","values":["eastus2"],"restrictionInfo":{"zones":["3"]}}]}]}`, size)}
 }
 
 func cloudReplies(c Config) []reply {
@@ -224,6 +224,38 @@ func TestCloudPreflightSystemCountUsesAdditionalCapacity(t *testing.T) {
 	err := (App{Config: c, Runner: script(t, replies...)}).CloudPreflight(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "16 additional required") {
 		t.Fatalf("system pool scaling did not count only additional nodes plus a surge node per pool: %v", err)
+	}
+}
+
+// AKS requires system pool nodes with at least 4 vCPUs and 4 GB of memory.
+func TestCloudPreflightRequiresSystemPoolMinimumSize(t *testing.T) {
+	for _, tc := range []struct {
+		name, system, want string
+	}{
+		{"4 vCPUs and 16 GB", `{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"16"}`, ""},
+		{"too few vCPUs", `{"name":"vCPUs","value":"2"},{"name":"MemoryGB","value":"8"}`, "set aks.systemPool.vmSize to a larger size"},
+		{"too little memory", `{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"3.5"}`, "set aks.systemPool.vmSize to a larger size"},
+		{"memory missing", `{"name":"vCPUs","value":"4"}`, "has no memory information"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testConfig(t)
+			c.AKS.SystemPool.VMSize = "Standard_F4s_v6"
+			c.AKS.WorkerPool.VMSize = "Standard_D2s_v6"
+			replies := cloudReplies(c)
+			system := skuReply(c.AKS.SystemPool.VMSize)
+			system.output = strings.Replace(system.output, `{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"16"}`, tc.system, 1)
+			// The worker pool has no minimum size.
+			worker := skuReply(c.AKS.WorkerPool.VMSize)
+			worker.output = strings.Replace(worker.output, `{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"16"}`, `{"name":"vCPUs","value":"2"},{"name":"MemoryGB","value":"1"}`, 1)
+			replies[5].output = strings.TrimSuffix(system.output, "]}") + "," + strings.TrimPrefix(worker.output, `{"value":[`)
+			if tc.want != "" {
+				replies = replies[:6]
+			}
+			err := (App{Config: c, Runner: script(t, replies...)}).CloudPreflight(t.Context())
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("system pool minimum size: %v (want %q)", err, tc.want)
+			}
+		})
 	}
 }
 
