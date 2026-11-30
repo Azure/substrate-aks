@@ -135,6 +135,7 @@ func TestConfigWorkerPoolBoundaries(t *testing.T) {
 		{"Standard_D8s_v7", 0, false}, {"Standard_D8s_v7", 1, true}, {"Standard_D8s_v7", 32, true},
 		{"Standard_D8s_v7", MaxWorkerCount, true}, {"Standard_D8s_v7", MaxWorkerCount + 1, false},
 		{"D8s_v7", 1, false}, {"Standard_D8s v7", 1, false}, {"Standard_B4ms", 1, true},
+		{"standard_d8s_v7", 1, true},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", tc.size, tc.count), func(t *testing.T) {
 			c := testConfig(t)
@@ -160,6 +161,8 @@ func TestConfigSystemPoolBoundaries(t *testing.T) {
 		{"unsafe size", "Standard_D4s v6", 1, 1, false},
 		{"B-series size", "Standard_B4ms", 1, 1, false},
 		{"B-series size in another case", "Standard_b2s_v2", 1, 1, false},
+		{"lowercase size", "standard_d4s_v6", 1, 1, true},
+		{"lowercase B-series size", "standard_b2s_v2", 1, 1, false},
 		{"overlay limit", DefaultSystemVMSize, 154, 100, true},
 		{"overlay overflow", DefaultSystemVMSize, 155, 100, false},
 		{"large count", DefaultSystemVMSize, int(^uint(0) >> 1), 1, false},

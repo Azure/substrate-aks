@@ -309,13 +309,13 @@ func (c Config) Validate() error {
 	if c.AKS.SystemPool.Count < 1 || c.AKS.SystemPool.Count > MaxSystemCount {
 		return fmt.Errorf("aks.systemPool.count must be 1-%d", MaxSystemCount)
 	}
-	if !regexp.MustCompile(`^Standard_[A-Za-z0-9_]+$`).MatchString(c.AKS.SystemPool.VMSize) {
+	if !regexp.MustCompile(`(?i)^Standard_[A-Za-z0-9_]+$`).MatchString(c.AKS.SystemPool.VMSize) {
 		return errors.New("aks.systemPool.vmSize must be an explicit Standard_* Azure SKU")
 	}
 	if regexp.MustCompile(`(?i)^Standard_B`).MatchString(c.AKS.SystemPool.VMSize) {
 		return fmt.Errorf("aks.systemPool.vmSize cannot be a B-series size, which AKS does not support for system node pools; choose another size, such as %s", DefaultSystemVMSize)
 	}
-	if !regexp.MustCompile(`^Standard_[A-Za-z0-9_]+$`).MatchString(c.AKS.WorkerPool.VMSize) {
+	if !regexp.MustCompile(`(?i)^Standard_[A-Za-z0-9_]+$`).MatchString(c.AKS.WorkerPool.VMSize) {
 		return errors.New("aks.workerPool.vmSize must be an explicit Standard_* Azure SKU")
 	}
 	if t := c.AKS.WorkerPool.OSDiskType; t != "" && t != "Managed" && t != "Ephemeral" {
