@@ -312,6 +312,9 @@ func (c Config) Validate() error {
 	if !regexp.MustCompile(`^Standard_[A-Za-z0-9_]+$`).MatchString(c.AKS.SystemPool.VMSize) {
 		return errors.New("aks.systemPool.vmSize must be an explicit Standard_* Azure SKU")
 	}
+	if regexp.MustCompile(`(?i)^Standard_B`).MatchString(c.AKS.SystemPool.VMSize) {
+		return fmt.Errorf("aks.systemPool.vmSize cannot be a B-series size, which AKS does not support for system node pools; choose another size, such as %s", DefaultSystemVMSize)
+	}
 	if !regexp.MustCompile(`^Standard_[A-Za-z0-9_]+$`).MatchString(c.AKS.WorkerPool.VMSize) {
 		return errors.New("aks.workerPool.vmSize must be an explicit Standard_* Azure SKU")
 	}

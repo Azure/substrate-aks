@@ -138,7 +138,7 @@ API server and router replicas.
 
 | Field | Default | Limits |
 | --- | --- | --- |
-| `aks.systemPool.vmSize` | `Standard_D4s_v6` | An explicit Linux/amd64 (x86-64) `Standard_*` Azure VM size available in the region; regional availability alone does not establish compatibility |
+| `aks.systemPool.vmSize` | `Standard_D4s_v6` | An explicit Linux/amd64 (x86-64) `Standard_*` Azure VM size available in the region, other than B-series, which AKS does not support for system pools; regional availability alone does not establish compatibility |
 | `aks.systemPool.count` | `1` | 1-154 nodes |
 
 `plan` and `provision` refuse to change the system pool's VM size on an existing
