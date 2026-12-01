@@ -251,8 +251,9 @@ name such as `Standard_D4ads_v5`, and `tier` is `Burstable`, `GeneralPurpose`, o
 in that tier. New installations save the default explicitly, and a record without
 `database.sku` loads with it. To choose another size, edit the saved record after
 `init` and before the first `setup`. The SKU can't change once the server exists:
-`plan` and `provision` compare it with the resource group's
-`substrate-aks-database-sku` tag and stop on a difference. Direct Bicep
+`plan` and `provision` compare its name and tier with the resource group's
+`substrate-aks-database-sku` and `substrate-aks-database-sku-tier` tags and stop
+on a difference. Direct Bicep
 deployments set the same values with the `databaseSkuName` and `databaseSkuTier`
 parameters of `infra/main.bicep`.
 
@@ -298,10 +299,15 @@ These resources add compute, storage, backup, Key Vault and IP charges.
 rejected before deployment. No migration, database adoption, password rotation,
 or production-readiness claim is included.
 
-The pinned application does not acquire/renew Entra database tokens. Both
-managed options therefore use generated passwords, separate owner/runtime
-logins and least-privilege roles. An installer-owned Standard Key Vault is the
-credential authority for both backends. Credentials are **not** in
+**No downgrades.** Managed PostgreSQL installations need this version of the
+installer or newer. Earlier versions can read a bundled installation's record
+but can't find the `-run-<hex>` infrastructure deployments that provisioning
+now records (see [Retry and teardown](operations.md#retry-and-teardown)).
+
+The pinned application does not acquire/renew Entra database tokens. Flexible
+Server therefore uses generated passwords, separate owner/runtime logins and
+least-privilege roles. An installer-owned Standard Key Vault is the credential
+authority for Flexible Server. Credentials are **not** in
 `installation.json` or persisted to local parameter/state files. The vault name
 is derived from the subscription, group and installation ID; keep the saved
 installation for retries.
@@ -313,9 +319,13 @@ database authentication or CSI integration.
 
 The AKS operator (`aks.operator`) receives **Key Vault Secrets Officer on this
 vault only**, not a subscription-wide grant. Its cluster admin role already
-exposes the application's database credentials, so this adds no new access. The
-upload identity gets no vault access. Run managed database commands as the
-operator or separately grant the installer equivalent vault access.
+exposes the application's database credentials, but the vault also holds the
+PostgreSQL admin password, which cluster admin alone doesn't. `plan` and
+`provision` refuse a different `aks.operator`, even when an earlier attempt
+failed before AKS existed: restore the original operator, or destroy and
+recreate the installation. The upload identity gets no vault access. Run managed
+database commands as the operator or separately grant the installer equivalent
+vault access.
 The deployment identity also needs `Microsoft.KeyVault/vaults/deploy/action`.
 The vault has an authenticated public endpoint; pods need no Key Vault identity
 or direct vault access. After reconciling the vault and grant, provisioning waits

@@ -126,14 +126,14 @@ func (a App) inspectOwnedGroup(ctx context.Context, required bool) (bool, error)
 		if requested == "" {
 			requested = DatabaseBundled
 		}
+		recordedSKU := DatabaseSKU{Name: group.Tags["substrate-aks-database-sku"], Tier: group.Tags["substrate-aks-database-sku-tier"]}
 		// Groups from builds before the SKU tag could only use the default SKU.
-		recordedSKU, tagged := group.Tags["substrate-aks-database-sku"]
-		if !tagged {
-			recordedSKU = DefaultDatabaseSKU.Name
+		if _, tagged := group.Tags["substrate-aks-database-sku"]; !tagged {
+			recordedSKU = DefaultDatabaseSKU
 		}
 		if recorded != string(requested) || (a.Config.ManagedDatabase() &&
 			(group.Tags["substrate-aks-database-location"] != a.Config.DatabaseLocation() ||
-				recordedSKU != a.Config.Database.ComputeSKU().Name)) {
+				recordedSKU != a.Config.Database.ComputeSKU())) {
 			return false, errors.New("database backend, region or SKU differs from the provisioned installation; switching, resizing and adoption are not supported, use the original config or a fresh installation")
 		}
 		monitoring := strings.EqualFold(group.Tags["substrate-aks-monitoring"], "true")

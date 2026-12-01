@@ -53,6 +53,7 @@ resource group 'Microsoft.Resources/resourceGroups@2024-03-01' = {
     'substrate-aks-database': databaseBackend
     'substrate-aks-database-location': databaseBackend == 'bundled' ? '' : databaseLocation
     'substrate-aks-database-sku': databaseBackend == 'bundled' ? '' : databaseSkuName
+    'substrate-aks-database-sku-tier': databaseBackend == 'bundled' ? '' : databaseSkuTier
     'substrate-aks-monitoring': string(monitoringEnabled)
     'substrate-aks-monitoring-location': monitoringEnabled ? monitoringLocation : ''
   }

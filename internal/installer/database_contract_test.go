@@ -385,20 +385,27 @@ func TestManagedBicepDatabaseSKU(t *testing.T) {
 	if !server {
 		t.Fatal("the server does not deploy the SKU parameters")
 	}
-	// The installer rejects SKU changes by comparing this group tag; both group deployments must write it.
-	for name, want := range map[string]string{
-		"main.bicep":           "[if(equals(parameters('databaseBackend'), 'bundled'), '', parameters('databaseSkuName'))]",
-		"database-vault.bicep": "[parameters('databaseSkuName')]",
+	// The installer rejects SKU and tier changes by comparing these group tags; both group deployments must write them.
+	for name, want := range map[string]map[string]string{
+		"main.bicep": {
+			"substrate-aks-database-sku":      "[if(equals(parameters('databaseBackend'), 'bundled'), '', parameters('databaseSkuName'))]",
+			"substrate-aks-database-sku-tier": "[if(equals(parameters('databaseBackend'), 'bundled'), '', parameters('databaseSkuTier'))]",
+		},
+		"database-vault.bicep": {
+			"substrate-aks-database-sku":      "[parameters('databaseSkuName')]",
+			"substrate-aks-database-sku-tier": "[parameters('databaseSkuTier')]",
+		},
 	} {
-		tagged := false
+		var tags map[string]string
 		for _, resource := range compile(name).Resources {
-			var tags map[string]string
-			if resource.Type == "Microsoft.Resources/resourceGroups" && json.Unmarshal(resource.Tags, &tags) == nil {
-				tagged = tags["substrate-aks-database-sku"] == want
+			if resource.Type == "Microsoft.Resources/resourceGroups" {
+				_ = json.Unmarshal(resource.Tags, &tags)
 			}
 		}
-		if !tagged {
-			t.Fatalf("%s does not record the database SKU on the resource group", name)
+		for tag, value := range want {
+			if tags[tag] != value {
+				t.Fatalf("%s does not record %s on the resource group: %q", name, tag, tags[tag])
+			}
 		}
 	}
 }

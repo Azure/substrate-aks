@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -479,7 +480,7 @@ func TestManagedProvisionSecretTransportAndRegistryExclusion(t *testing.T) {
 						t.Fatalf("database vault access was not granted to the AKS operator: %+v", vault.Parameters)
 					}
 					// The vault deployment also writes the group's tags, so it must record the SKU too.
-					if vault.Parameters["databaseSkuName"].Value != c.Database.SKU.Name {
+					if vault.Parameters["databaseSkuName"].Value != c.Database.SKU.Name || vault.Parameters["databaseSkuTier"].Value != c.Database.SKU.Tier {
 						t.Fatalf("database vault deployment dropped the SKU tag: %+v", vault.Parameters)
 					}
 				}
@@ -531,9 +532,9 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 	for _, backend := range []DatabaseBackend{DatabaseFlexible} {
 		resized := DatabaseSKU{Name: "Standard_D4ads_v5", Tier: "GeneralPurpose"}
 		for _, tc := range []struct {
-			name, recordedBackend, recordedRegion, recordedSKU string
-			sku                                                DatabaseSKU
-			reject                                             bool
+			name, recordedBackend, recordedRegion, recordedSKU, recordedTier string
+			sku                                                              DatabaseSKU
+			reject                                                           bool
 		}{
 			{name: "matching managed retry", recordedBackend: string(backend)},
 			{name: "matching chosen SKU", recordedBackend: string(backend), sku: resized},
@@ -542,6 +543,7 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 			{name: "region change", recordedBackend: string(backend), recordedRegion: "anotherregion", reject: true},
 			{name: "missing managed region", recordedBackend: string(backend), recordedRegion: "-", reject: true},
 			{name: "SKU change", recordedBackend: string(backend), recordedSKU: DefaultDatabaseSKU.Name, sku: resized, reject: true},
+			{name: "tier change", recordedBackend: string(backend), recordedTier: "Burstable", reject: true},
 			// Groups from builds before the SKU tag could only have the default SKU.
 			{name: "untagged default SKU", recordedBackend: string(backend), recordedSKU: "-"},
 			{name: "untagged group resized", recordedBackend: string(backend), recordedSKU: "-", sku: resized, reject: true},
@@ -558,12 +560,17 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				tags := map[string]string{
 					ownershipTag: c.Installation.ID, "substrate-aks-database": tc.recordedBackend,
 					"substrate-aks-database-location": region, "substrate-aks-database-sku": tc.recordedSKU,
+					"substrate-aks-database-sku-tier": tc.recordedTier,
+				}
+				if tc.recordedTier == "" {
+					tags["substrate-aks-database-sku-tier"] = c.Database.ComputeSKU().Tier
 				}
 				switch tc.recordedSKU {
 				case "":
 					tags["substrate-aks-database-sku"] = c.Database.ComputeSKU().Name
 				case "-":
 					delete(tags, "substrate-aks-database-sku")
+					delete(tags, "substrate-aks-database-sku-tier")
 				}
 				group, err := json.Marshal(object{"location": c.Azure.Location, "tags": tags})
 				if err != nil {
@@ -576,7 +583,7 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				replies := append([]reply{accountReply(c), targetReply()}, preflight...)
 				replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)})
 				if !tc.reject {
-					replies = append(replies, reply{contains: "aks list", output: "[]"})
+					replies = append(replies, reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, "[]"))
 					replies = append(replies, reply{contains: "deployment sub what-if", output: `{"status":"Succeeded","changes":[]}`})
 				}
 				r := script(t, replies...)
@@ -590,6 +597,50 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func vaultOperatorReply(c Config, output string) reply {
+	return reply{contains: "deployment sub list --query [?name=='" + c.deploymentName() + "-vault']", output: output}
+}
+
+func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
+	const vault = `[{"operatorObjectId":{"type":"String","value":"%s"},"operatorPrincipalType":{"type":"String","value":"Group"}}]`
+	for _, tc := range []struct {
+		name, vaults string
+		reject       bool
+	}{
+		// A failed first run granted the vault to another operator before AKS existed.
+		{name: "another operator", vaults: fmt.Sprintf(vault, "55555555-5555-4555-8555-555555555555"), reject: true},
+		{name: "same operator", vaults: fmt.Sprintf(vault, "44444444-4444-4444-8444-444444444444")},
+		{name: "no vault deployment", vaults: "[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := managedTestConfig(t, DatabaseFlexible)
+			group, err := json.Marshal(object{"location": c.Azure.Location, "tags": map[string]string{
+				ownershipTag: c.Installation.ID, "substrate-aks-database": string(DatabaseFlexible),
+				"substrate-aks-database-location": c.DatabaseLocation(), "substrate-aks-database-sku": DefaultDatabaseSKU.Name,
+				"substrate-aks-database-sku-tier": DefaultDatabaseSKU.Tier,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			replies := append([]reply{accountReply(c), targetReply()}, databasePreflightReplies(c)...)
+			replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)},
+				reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, tc.vaults))
+			if !tc.reject {
+				replies = append(replies, reply{contains: "deployment sub create --name " + c.deploymentName() + "-vault", err: errors.New("vault reached")})
+			}
+			r := script(t, replies...)
+			err = (App{Config: c, Runner: r}).Provision(t.Context(), false)
+			if tc.reject {
+				if err == nil || !strings.Contains(err.Error(), "aks.operator differs from the existing installation") {
+					t.Fatalf("another operator was not refused before the vault grant: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "vault reached") {
+				t.Fatalf("the vault was not reconciled for the same operator: %v", err)
+			}
+		})
 	}
 }
 
@@ -723,6 +774,53 @@ func TestDatabaseBootstrapFailureCleansSecretsAndDoesNotSucceed(t *testing.T) {
 		if strings.Contains(strings.Join(cmd.Args, " "), "logs") {
 			t.Fatal("bootstrap retrieved potentially secret-bearing SQL logs")
 		}
+	}
+}
+
+type diagnosticDeadlineRunner struct {
+	Runner
+	described bool
+	deadline  time.Time
+}
+
+func (r *diagnosticDeadlineRunner) Run(ctx context.Context, c Command) ([]byte, error) {
+	if slices.Contains(c.Args, "describe") {
+		r.described = true
+		r.deadline, _ = ctx.Deadline()
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+func TestDatabaseBootstrapDiagnosticDoesNotDelayCleanup(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "bounded", true: "skipped after cancellation"}[cancelled], func(t *testing.T) {
+			c, db := managedTestConfig(t, DatabaseFlexible)
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "pkg/postgressetup"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "pkg/postgressetup/setup.sql"), []byte("SELECT 1;"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			status := reply{contains: "get job substrate-aks-postgres-bootstrap",
+				output: `{"status":{"conditions":[{"type":"Failed","status":"True","reason":"BackoffLimitExceeded"}]}}`}
+			replies := []reply{{contains: "apply -f -"}, {contains: "delete job/"}, {contains: "create -f -"}, {contains: "apply -f -"}, status}
+			if cancelled {
+				replies[4].effect = func(Command) { cancel() }
+			} else {
+				replies = append(replies, reply{contains: "describe job"})
+			}
+			r := &diagnosticDeadlineRunner{Runner: databaseTestRunner(t, c, true, append(replies, reply{contains: "delete job/"})...)}
+			start := time.Now()
+			if err := (App{Config: c, Runner: r}).bootstrapDatabase(ctx, root, db); err == nil {
+				t.Fatal("bootstrap failure was hidden")
+			}
+			if r.described == cancelled || !cancelled && (r.deadline.IsZero() || r.deadline.Sub(start) > time.Minute) {
+				t.Fatalf("diagnostic ran %v with deadline %v; it must be bounded and skipped once the caller cancels", r.described, r.deadline)
+			}
+		})
 	}
 }
 
