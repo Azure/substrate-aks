@@ -315,6 +315,9 @@ func (u *setupUI) summary(c installer.Config, defaults azureDefaults, path strin
 	u.row("AKS version", c.AKS.KubernetesVersion)
 	u.row("System pool", fmt.Sprintf("%d × %s", c.AKS.SystemPool.Count, c.AKS.SystemPool.VMSize))
 	u.row("MicroVM pool", fmt.Sprintf("%d × %s", c.AKS.WorkerPool.Count, c.AKS.WorkerPool.VMSize))
+	if risk, _ := c.AKS.WorkerPool.CPUGenerationRisk(); risk != "" {
+		warnings = append(warnings, risk)
+	}
 	if c.AKS.AllowUnrestrictedAPI {
 		u.row("API server access", "Anyone on the internet")
 		warnings = append(warnings, unrestrictedAPIWarning)
