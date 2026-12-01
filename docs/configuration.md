@@ -235,6 +235,11 @@ size when running more than one node, so memory snapshots can restore on any
 node; see
 [memory restore needs matching CPUs](operations.md#memory-restore-needs-matching-cpus).
 
+The availability, quota, system pool minimum and architecture checks run only
+when a pool grows: on a new installation, or when a pool's count increases or
+its size changes. A retry or `doctor NAME --azure` run that adds no nodes skips
+them.
+
 ## Azure identity and permissions
 
 The operator needs permission to list resource groups, create subscription-scope
