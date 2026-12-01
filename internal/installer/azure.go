@@ -231,7 +231,7 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 	} {
 		params[key] = map[string]any{"value": value}
 	}
-	if c.AKS.SystemPool.VMSize != DefaultSystemVMSize {
+	if !strings.EqualFold(c.AKS.SystemPool.VMSize, DefaultSystemVMSize) {
 		params["systemVmSize"] = map[string]any{"value": c.AKS.SystemPool.VMSize}
 	}
 	if c.AKS.SystemPool.Count != 1 {

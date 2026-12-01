@@ -468,6 +468,7 @@ func TestProvisionSystemPoolParameters(t *testing.T) {
 		count bool
 	}{
 		{"defaults", SystemPoolConfig{VMSize: DefaultSystemVMSize, Count: 1}, false, false},
+		{"default size in another case", SystemPoolConfig{VMSize: strings.ToLower(DefaultSystemVMSize), Count: 1}, false, false},
 		{"size", SystemPoolConfig{VMSize: "Standard_D8s_v6", Count: 1}, true, false},
 		{"count", SystemPoolConfig{VMSize: DefaultSystemVMSize, Count: 3}, false, true},
 		{"both", SystemPoolConfig{VMSize: "Standard_D8s_v6", Count: 3}, true, true},
