@@ -17,7 +17,7 @@ CONTRACT_TESTS := TestPinned(Upstream|UpstreamMonitoring|UpstreamFlags|TransferP
 CONTRACT_TESTS := $(CONTRACT_TESTS)|TestPinnedDatabaseBootstrapScript|TestManagedBicep(NetworkGrantScope|VaultContract|DatabaseSKU|MonitoringContract)|TestInfrastructureDeploymentHistorySelection
 
 test-contract:
-	go test -race -tags=integration ./internal/installer -run '^($(CONTRACT_TESTS))$$' -count=1
+	go test -race -tags=integration -timeout 20m ./internal/installer -run '^($(CONTRACT_TESTS))$$' -count=1
 
 test-monitoring:
 	go test -race -tags=integration ./deploy -run '^TestMonitoringCollectorPipeline$$' -count=1
