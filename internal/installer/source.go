@@ -55,7 +55,7 @@ func (a App) prepare(ctx context.Context, i Infrastructure) (string, error) {
 	generation := "-v2"
 	if a.Config.Monitoring.Enabled {
 		// Earlier monitored checkouts send every OTLP signal to the metrics-only
-		// collector. Earlier builds also used -v3, so it is skipped.
+		// collector.
 		generation = "-v4"
 	}
 	dest := filepath.Join(a.Config.workspace(), "source-"+fp+generation)

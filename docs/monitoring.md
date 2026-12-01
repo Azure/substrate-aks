@@ -87,7 +87,8 @@ install the in-cluster collector, configure application exporters, or reconcile
 dashboard content; those are separate Kubernetes/Grafana steps.
 
 The configured `azure.assetPublisherObjectId` receives **Grafana Admin on this
-Grafana instance**. Run installation as that identity; the independently selected
+Grafana instance**. Run installation as that identity, or as a member when it is a
+group; the independently selected
 AKS operator is not automatically granted Grafana access. Add other viewers
 through Azure IAM using Grafana Viewer. Grafana's managed identity receives
 Monitoring Data Reader on the metrics workspace and Monitoring Reader on the
@@ -128,6 +129,10 @@ through Grafana's API, authenticating with the current Azure CLI login:
 The [Grafana data-plane token audience](https://learn.microsoft.com/en-us/azure/managed-grafana/how-to-authenticate-data-plane-api)
 is `https://dashboard.azure.com`, distinct from the workspace's
 `*.grafana.azure.com` hostname.
+
+The data-source names `Substrate AKS Prometheus` and `Substrate AKS Azure Monitor`
+are reserved. The installer finds its data sources by UID, so a hand-made data
+source with either name makes `install` fail.
 
 Telemetry acceptance uses Grafana's backend `/api/ds/query` API, which applies
 the Prometheus plugin's managed-identity authentication. The generic data-source

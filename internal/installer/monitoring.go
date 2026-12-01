@@ -150,6 +150,8 @@ func (a App) configureGrafana(ctx context.Context, i Infrastructure) error {
 	if err := json.Unmarshal(data, &sources); err != nil || sources == nil {
 		return fmt.Errorf("Grafana did not return a data-source list: %s", data)
 	}
+	// Sources are matched by uid, so their names are reserved: Grafana rejects
+	// a source named like one of these that another uid already uses.
 	for _, source := range []object{
 		{"uid": prometheusDataSource, "name": "Substrate AKS Prometheus", "type": "prometheus", "access": "proxy",
 			"url": strings.TrimSuffix(m.QueryEndpoint, "/"), "jsonData": object{
