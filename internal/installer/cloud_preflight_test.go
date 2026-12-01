@@ -82,7 +82,7 @@ func TestCloudPreflightMicroVMRestoreRisk(t *testing.T) {
 				replies = nil
 			} else {
 				replies[6].output = `[{"name":{"value":"cores"},"currentValue":0,"limit":1000},{"name":{"value":"StandardDsv6Family"},"currentValue":0,"limit":1000}]`
-				if tc.size != SystemVMSize {
+				if tc.size != DefaultSystemVMSize {
 					worker := skuReply(tc.size)
 					replies[5].output = strings.TrimSuffix(replies[5].output, "]}") + "," + strings.TrimPrefix(worker.output, `{"value":[`)
 				}
