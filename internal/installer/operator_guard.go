@@ -85,29 +85,53 @@ func (a App) guardOperator(ctx context.Context) (*clusterState, error) {
 		if err := json.Unmarshal(data, &record); err != nil {
 			return nil, err
 		}
-		id, present := record.Properties.Parameters["operatorObjectId"]
-		if !present {
-			return nil, errors.New("existing infrastructure deployment has no operator parameter; authentication consistency is unverified")
-		}
-		kind, present := record.Properties.Parameters["operatorPrincipalType"]
-		if !present {
-			return nil, errors.New("existing infrastructure deployment has no operator principal type; authentication consistency is unverified")
-		}
-		var objectID, principalType *string
-		if err := json.Unmarshal(id.Value, &objectID); err != nil {
-			return nil, fmt.Errorf("reading deployed operator object ID: %w", err)
-		}
-		if err := json.Unmarshal(kind.Value, &principalType); err != nil {
-			return nil, fmt.Errorf("reading deployed operator principal type: %w", err)
-		}
-		if objectID == nil || principalType == nil {
-			return nil, errors.New("existing infrastructure deployment has null operator parameters; authentication consistency is unverified")
-		}
-		operator := a.Config.AKS.Operator
-		if operator == nil && *objectID != "" || operator != nil && (!strings.EqualFold(operator.ObjectID, *objectID) || operator.PrincipalType != *principalType) {
-			return nil, errors.New("aks.operator differs from the existing installation; restore its original objectId and principalType. Operator changes require a separately reviewed migration")
+		if err := a.checkDeployedOperator("existing infrastructure deployment", record.Properties.Parameters); err != nil {
+			return nil, err
 		}
 		return &cluster, nil
 	}
+	if !a.Config.ManagedDatabase() {
+		return nil, nil
+	}
+	// The database vault grants aks.operator before AKS exists, so an earlier failed run may already have bound it.
+	data, err = a.az(ctx, "deployment", "sub", "list", "--query", "[?name=='"+a.Config.deploymentName()+"-vault'].properties.parameters")
+	if err != nil {
+		return nil, fmt.Errorf("checking the existing database vault operator: %w", err)
+	}
+	var vaults []map[string]struct{ Value json.RawMessage }
+	if err := json.Unmarshal(data, &vaults); err != nil || vaults == nil {
+		return nil, errors.New("invalid database vault deployment listing; the existing operator is unverified")
+	}
+	for _, parameters := range vaults {
+		if err := a.checkDeployedOperator("existing database vault deployment", parameters); err != nil {
+			return nil, err
+		}
+	}
 	return nil, nil
+}
+
+func (a App) checkDeployedOperator(source string, parameters map[string]struct{ Value json.RawMessage }) error {
+	id, present := parameters["operatorObjectId"]
+	if !present {
+		return fmt.Errorf("%s has no operator parameter; authentication consistency is unverified", source)
+	}
+	kind, present := parameters["operatorPrincipalType"]
+	if !present {
+		return fmt.Errorf("%s has no operator principal type; authentication consistency is unverified", source)
+	}
+	var objectID, principalType *string
+	if err := json.Unmarshal(id.Value, &objectID); err != nil {
+		return fmt.Errorf("reading deployed operator object ID: %w", err)
+	}
+	if err := json.Unmarshal(kind.Value, &principalType); err != nil {
+		return fmt.Errorf("reading deployed operator principal type: %w", err)
+	}
+	if objectID == nil || principalType == nil {
+		return fmt.Errorf("%s has null operator parameters; authentication consistency is unverified", source)
+	}
+	operator := a.Config.AKS.Operator
+	if operator == nil && *objectID != "" || operator != nil && (!strings.EqualFold(operator.ObjectID, *objectID) || operator.PrincipalType != *principalType) {
+		return errors.New("aks.operator differs from the existing installation; restore its original objectId and principalType. Operator changes require a separately reviewed migration")
+	}
+	return nil
 }
