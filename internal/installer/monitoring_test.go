@@ -534,8 +534,7 @@ func TestMonitoringCollectorLifecycle(t *testing.T) {
 }
 
 func TestMonitoringDashboardsSelectProvisionedDatabase(t *testing.T) {
-	const databaseHorizon = DatabaseBackend("horizondb")
-	for _, backend := range []DatabaseBackend{DatabaseBundled, DatabaseFlexible, databaseHorizon} {
+	for _, backend := range []DatabaseBackend{DatabaseBundled, DatabaseFlexible} {
 		c, i := testConfig(t), testInfrastructure()
 		if backend != DatabaseBundled {
 			i.Database = &DatabaseInfrastructure{Backend: backend, Location: "westus3",
@@ -554,15 +553,10 @@ func TestMonitoringDashboardsSelectProvisionedDatabase(t *testing.T) {
 			if !strings.Contains(text, `"region":"westus3"`) || !strings.Contains(text, `"resourceName":"selected-postgres"`) {
 				t.Fatal("database dashboard ignored actual resource or its independent region")
 			}
-			want := "cpu_percent"
-			forbidden := "CommitLatency"
-			if backend == databaseHorizon {
-				want, forbidden = forbidden, want
+			if !strings.Contains(text, "cpu_percent") {
+				t.Fatal("database dashboard lacks PostgreSQL platform metrics")
 			}
-			if !strings.Contains(text, want) || strings.Contains(text, forbidden) {
-				t.Fatalf("dashboard mixed backend metric schemas: %s", backend)
-			}
-		} else if strings.Contains(text, "cpu_percent") || strings.Contains(text, "CommitLatency") {
+		} else if strings.Contains(text, "cpu_percent") {
 			t.Fatal("bundled database received managed platform metric queries")
 		}
 	}
@@ -570,8 +564,7 @@ func TestMonitoringDashboardsSelectProvisionedDatabase(t *testing.T) {
 }
 
 func TestMonitoringDashboardSections(t *testing.T) {
-	const databaseHorizon = DatabaseBackend("horizondb")
-	for _, backend := range []DatabaseBackend{DatabaseBundled, DatabaseFlexible, databaseHorizon} {
+	for _, backend := range []DatabaseBackend{DatabaseBundled, DatabaseFlexible} {
 		t.Run(string(backend), func(t *testing.T) {
 			c, i := testConfig(t), testInfrastructure()
 			dependencySections, dependencyPanels := []string{"Blob storage"}, 6
@@ -580,10 +573,6 @@ func TestMonitoringDashboardSections(t *testing.T) {
 					ResourceID: "/subscriptions/test/resourceGroups/dev/providers/database/servers/selected-postgres"}
 				dependencySections = []string{"PostgreSQL health and capacity", "PostgreSQL connections", "Blob storage"}
 				dependencyPanels = 12
-				if backend == databaseHorizon {
-					dependencySections = []string{"HorizonDB health and capacity", "HorizonDB connections and queries", "Blob storage"}
-					dependencyPanels = 14
-				}
 			}
 			expected := []struct {
 				sections []string

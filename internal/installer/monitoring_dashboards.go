@@ -154,31 +154,16 @@ func (a App) monitoringDashboards(i Infrastructure) []object {
 	if i.Database != nil {
 		parts := strings.Split(i.Database.ResourceID, "/")
 		name := parts[len(parts)-1]
-		if i.Database.Backend == DatabaseFlexible {
-			addPlatform("PostgreSQL health and capacity", "Microsoft.DBforPostgreSQL/flexibleServers", name, i.Database.Location, []platformMetric{
-				{7, "PostgreSQL CPU", "cpu_percent", "percent", "Average"},
-				{8, "PostgreSQL memory", "memory_percent", "percent", "Average"},
-				{11, "PostgreSQL IOPS", "iops", "iops", "Average"},
-				{12, "PostgreSQL storage used", "storage_used", "bytes", "Maximum"},
-			})
-			addPlatform("PostgreSQL connections", "Microsoft.DBforPostgreSQL/flexibleServers", name, i.Database.Location, []platformMetric{
-				{9, "PostgreSQL connections", "active_connections", "short", "Maximum"},
-				{10, "PostgreSQL failed connections", "connections_failed", "short", "Total"},
-			})
-		} else {
-			addPlatform("HorizonDB health and capacity", "Microsoft.HorizonDB/clusters", name, i.Database.Location, []platformMetric{
-				{8, "HorizonDB CPU", "CpuUtilization", "percent", "Average"},
-				{9, "HorizonDB memory", "MemoryUtilization", "percent", "Average"},
-				{7, "HorizonDB instance health", "PostgreSqlInstanceIsAlive", "short", "Minimum"},
-				{14, "HorizonDB storage used", "StorageUsed", "bytes", "Maximum"},
-			})
-			addPlatform("HorizonDB connections and queries", "Microsoft.HorizonDB/clusters", name, i.Database.Location, []platformMetric{
-				{10, "HorizonDB connections", "ActiveConnections", "short", "Maximum"},
-				{11, "HorizonDB failed connections", "FailedConnections", "short", "Total"},
-				{12, "HorizonDB peak query rate", "Queries", "qps", "Maximum"},
-				{13, "HorizonDB commit latency", "CommitLatency", "\u00b5s", "Maximum"},
-			})
-		}
+		addPlatform("PostgreSQL health and capacity", "Microsoft.DBforPostgreSQL/flexibleServers", name, i.Database.Location, []platformMetric{
+			{7, "PostgreSQL CPU", "cpu_percent", "percent", "Average"},
+			{8, "PostgreSQL memory", "memory_percent", "percent", "Average"},
+			{11, "PostgreSQL IOPS", "iops", "iops", "Average"},
+			{12, "PostgreSQL storage used", "storage_used", "bytes", "Maximum"},
+		})
+		addPlatform("PostgreSQL connections", "Microsoft.DBforPostgreSQL/flexibleServers", name, i.Database.Location, []platformMetric{
+			{9, "PostgreSQL connections", "active_connections", "short", "Maximum"},
+			{10, "PostgreSQL failed connections", "connections_failed", "short", "Total"},
+		})
 	}
 	addPlatform("Blob storage", "Microsoft.Storage/storageAccounts/blobServices", i.StorageAccount+"/default", a.Config.Azure.Location, []platformMetric{
 		{1, "Blob availability", "Availability", "percent", "Average"},
