@@ -36,7 +36,7 @@ and nightly on `main`.
 To use existing pristine checkouts of the pins:
 
 ```sh
-go test -race -tags=integration ./internal/installer \
+go test -race -tags=integration -timeout 20m ./internal/installer \
   -run 'TestPinned.*Contract' -count=1 -args \
   -contract-root /absolute/path/to/pinned/substrate \
   -plugin-contract-root /absolute/path/to/pinned/objectstore-azure-blob
