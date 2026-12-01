@@ -98,7 +98,7 @@ func (a App) provisionDatabaseVault(ctx context.Context, dir string) error {
 		"location": c.Azure.Location, "resourceGroupName": c.Azure.ResourceGroup,
 		"installationId": c.Installation.ID, "databaseBackend": string(c.Database.Backend),
 		"databaseLocation": c.DatabaseLocation(), "databaseSkuName": c.Database.ComputeSKU().Name,
-		"vaultName":        c.databaseVaultName(),
+		"databaseSkuTier": c.Database.ComputeSKU().Tier, "vaultName": c.databaseVaultName(),
 		"operatorObjectId": c.AKS.Operator.ObjectID, "operatorPrincipalType": c.AKS.Operator.PrincipalType,
 	} {
 		params[key] = map[string]string{"value": value}

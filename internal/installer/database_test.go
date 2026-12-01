@@ -480,7 +480,7 @@ func TestManagedProvisionSecretTransportAndRegistryExclusion(t *testing.T) {
 						t.Fatalf("database vault access was not granted to the AKS operator: %+v", vault.Parameters)
 					}
 					// The vault deployment also writes the group's tags, so it must record the SKU too.
-					if vault.Parameters["databaseSkuName"].Value != c.Database.SKU.Name {
+					if vault.Parameters["databaseSkuName"].Value != c.Database.SKU.Name || vault.Parameters["databaseSkuTier"].Value != c.Database.SKU.Tier {
 						t.Fatalf("database vault deployment dropped the SKU tag: %+v", vault.Parameters)
 					}
 				}
@@ -532,9 +532,9 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 	for _, backend := range []DatabaseBackend{DatabaseFlexible} {
 		resized := DatabaseSKU{Name: "Standard_D4ads_v5", Tier: "GeneralPurpose"}
 		for _, tc := range []struct {
-			name, recordedBackend, recordedRegion, recordedSKU string
-			sku                                                DatabaseSKU
-			reject                                             bool
+			name, recordedBackend, recordedRegion, recordedSKU, recordedTier string
+			sku                                                              DatabaseSKU
+			reject                                                           bool
 		}{
 			{name: "matching managed retry", recordedBackend: string(backend)},
 			{name: "matching chosen SKU", recordedBackend: string(backend), sku: resized},
@@ -543,6 +543,7 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 			{name: "region change", recordedBackend: string(backend), recordedRegion: "anotherregion", reject: true},
 			{name: "missing managed region", recordedBackend: string(backend), recordedRegion: "-", reject: true},
 			{name: "SKU change", recordedBackend: string(backend), recordedSKU: DefaultDatabaseSKU.Name, sku: resized, reject: true},
+			{name: "tier change", recordedBackend: string(backend), recordedTier: "Burstable", reject: true},
 			// Groups from builds before the SKU tag could only have the default SKU.
 			{name: "untagged default SKU", recordedBackend: string(backend), recordedSKU: "-"},
 			{name: "untagged group resized", recordedBackend: string(backend), recordedSKU: "-", sku: resized, reject: true},
@@ -559,12 +560,17 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				tags := map[string]string{
 					ownershipTag: c.Installation.ID, "substrate-aks-database": tc.recordedBackend,
 					"substrate-aks-database-location": region, "substrate-aks-database-sku": tc.recordedSKU,
+					"substrate-aks-database-sku-tier": tc.recordedTier,
+				}
+				if tc.recordedTier == "" {
+					tags["substrate-aks-database-sku-tier"] = c.Database.ComputeSKU().Tier
 				}
 				switch tc.recordedSKU {
 				case "":
 					tags["substrate-aks-database-sku"] = c.Database.ComputeSKU().Name
 				case "-":
 					delete(tags, "substrate-aks-database-sku")
+					delete(tags, "substrate-aks-database-sku-tier")
 				}
 				group, err := json.Marshal(object{"location": c.Azure.Location, "tags": tags})
 				if err != nil {
@@ -614,6 +620,7 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 			group, err := json.Marshal(object{"location": c.Azure.Location, "tags": map[string]string{
 				ownershipTag: c.Installation.ID, "substrate-aks-database": string(DatabaseFlexible),
 				"substrate-aks-database-location": c.DatabaseLocation(), "substrate-aks-database-sku": DefaultDatabaseSKU.Name,
+				"substrate-aks-database-sku-tier": DefaultDatabaseSKU.Tier,
 			}})
 			if err != nil {
 				t.Fatal(err)

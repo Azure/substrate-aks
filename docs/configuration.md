@@ -235,8 +235,9 @@ name such as `Standard_D4ads_v5`, and `tier` is `Burstable`, `GeneralPurpose`, o
 in that tier. New installations save the default explicitly, and a record without
 `database.sku` loads with it. To choose another size, edit the saved record after
 `init` and before the first `setup`. The SKU can't change once the server exists:
-`plan` and `provision` compare it with the resource group's
-`substrate-aks-database-sku` tag and stop on a difference. Direct Bicep
+`plan` and `provision` compare its name and tier with the resource group's
+`substrate-aks-database-sku` and `substrate-aks-database-sku-tier` tags and stop
+on a difference. Direct Bicep
 deployments set the same values with the `databaseSkuName` and `databaseSkuTier`
 parameters of `infra/main.bicep`.
 
