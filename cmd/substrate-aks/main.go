@@ -499,14 +499,11 @@ func runCommand(ctx context.Context, args []string, out, stderr io.Writer, clien
 		}
 		return err
 	case "install":
-		if err := a.Install(ctx, component); err != nil {
+		dashboardURL, err := a.Install(ctx, component)
+		if err != nil {
 			return err
 		}
-		if c.Monitoring.Enabled {
-			dashboardURL, err := a.MonitoringDashboardURL(ctx)
-			if err != nil {
-				return err
-			}
+		if dashboardURL != "" {
 			if monitoringResult != nil {
 				*monitoringResult = dashboardURL
 				return nil

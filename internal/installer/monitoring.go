@@ -255,14 +255,3 @@ func (a App) verifyMetrics(ctx context.Context, m *MonitoringInfrastructure) err
 		}
 	}
 }
-
-func (a App) MonitoringDashboardURL(ctx context.Context) (string, error) {
-	i, err := a.infrastructure(ctx)
-	if err != nil {
-		return "", err
-	}
-	if i.Monitoring == nil {
-		return "", errors.New("monitoring is disabled")
-	}
-	return strings.TrimSuffix(i.Monitoring.GrafanaEndpoint, "/") + "/d/substrate-aks-overview", nil
-}

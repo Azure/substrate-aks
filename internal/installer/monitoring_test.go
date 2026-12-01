@@ -428,6 +428,74 @@ func TestMonitoringRejectsInvalidBackendResults(t *testing.T) {
 	}
 }
 
+func TestInstallReturnsDashboardWithoutReadingAzureAfterDeployment(t *testing.T) {
+	c, i := testConfig(t), testInfrastructure()
+	c.Monitoring.Enabled = true
+	c.Substrate.Runtime.AssetsDir = t.TempDir()
+	i.Monitoring = testMonitoring(c)
+	outputs, err := json.Marshal(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := fingerprint(c, i)
+	root := filepath.Join(c.workspace(), "source-"+fp+"-v4")
+	writeAssetFixture(t, root, c.Substrate.Runtime.AssetsDir)
+	p := prepared{Fingerprint: fp, Files: map[string]string{}}
+	for _, name := range []string{"atelet.yaml", "api.yaml", "postgres.yaml", "otel.yaml", "base.yaml", "demo.yaml"} {
+		data := []byte("prepared " + name)
+		if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		p.Files[name] = checksum(data)
+	}
+	marker, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".substrate-aks-prepared.json"), marker, 0600); err != nil {
+		t.Fatal(err)
+	}
+	replies := []reply{{contains: "group exists", output: "true"}, ownerReply(c),
+		{contains: "deployment sub list", output: string(outputs)}, {contains: "aks get-credentials"},
+		{contains: "get namespace ate-system", output: "{}"},
+		{contains: "get configmap substrate-aks-install", output: `{"data":{"installationId":"` + c.Installation.ID + `","fingerprint":"` + fp + `","phase":"deployed"}}`}}
+	replies = append(replies, imageCheckReplies(c, `{"status":"available","checked":18,"expected":18}`)...)
+	replies = append(replies,
+		reply{contains: "git rev-parse HEAD", output: c.Substrate.Source.Commit},
+		reply{contains: "git diff --name-only HEAD"},
+		reply{contains: "git ls-files --others -z --", output: ".substrate-aks-prepared.json\x00"},
+		reply{contains: "get --raw /version", output: `{"gitVersion":"v1.37.1"}`},
+		reply{contains: "api-resources", output: "podcertificaterequests.certificates.k8s.io\nclustertrustbundles.certificates.k8s.io"},
+		reply{contains: "wait node --all"},
+		reply{contains: "get nodes", output: `{"items":[{"metadata":{"labels":{"substrate-aks/runtime":"microvm"}},"status":{"nodeInfo":{"kubeletVersion":"v1.37.1","architecture":"amd64","operatingSystem":"linux"}}}]}`},
+		reply{contains: "apply -f -"}, reply{contains: "rollout status daemonset/substrate-aks-kvm-probe"},
+		reply{contains: "delete daemonset substrate-aks-kvm-probe"})
+	for range assetNames {
+		replies = append(replies, reply{contains: "storage blob upload"})
+	}
+	replies = append(replies,
+		reply{contains: "apply -f -"},
+		reply{contains: "wait --for=create crd/podmonitors"}, reply{contains: "wait --for=condition=Established crd/podmonitors"},
+		reply{contains: "apply -f -"}, reply{contains: "rollout status deployment/substrate-aks-otel"},
+		reply{contains: "go run ./cmd/ate-setup deploy atelet"},
+		reply{contains: "apply -f -"},
+		reply{contains: "--method GET", output: "[]"},
+		reply{contains: "/api/datasources"}, reply{contains: "/api/datasources"},
+		reply{contains: "/api/dashboards/db"}, reply{contains: "/api/dashboards/db"},
+		reply{contains: "/api/ds/query", output: monitoringObserved(t, "atecontroller")},
+		reply{contains: "apply -f -"})
+	// The script ends at the deployed record, so any later Azure read fails
+	// the test instead of a completed installation.
+	r := script(t, replies...)
+	url, err := (App{Config: c, Runner: imageBuildRunner{r, t.TempDir()}}).Install(t.Context(), "atelet")
+	if err != nil || url != "https://substrate-test.grafana.azure.com/d/substrate-aks-overview" {
+		t.Fatalf("install = %q, %v; want the validated Grafana dashboard", url, err)
+	}
+	if last := r.calls[len(r.calls)-1]; !strings.Contains(string(last.Input), `"phase":"deployed"`) {
+		t.Fatalf("install ran %v after recording deployment", last.Args)
+	}
+}
+
 func TestMonitoringCollectorLifecycle(t *testing.T) {
 	c := testConfig(t)
 	if err := (App{Config: c, Runner: script(t)}).installMetricsCollector(t.Context()); err != nil {

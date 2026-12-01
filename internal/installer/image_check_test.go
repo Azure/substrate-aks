@@ -166,7 +166,7 @@ func TestDestroyRecreateAndRecoverSavedImages(t *testing.T) {
 		t.Fatal("teardown or registry recreation silently rewrote saved images")
 	}
 	r = script(t, append(installGuardReplies(t, c, ""), imageCheckReplies(c, `{"status":"missing","image":"substratetest123.azurecr.io/substrate/ate-idp-server:experimental","checked":1,"expected":18}`)...)...)
-	if err := (App{Config: c, Runner: imageBuildRunner{r, t.TempDir()}}).Install(t.Context(), "ate-system"); !errors.Is(err, errImagesMissing) {
+	if _, err := (App{Config: c, Runner: imageBuildRunner{r, t.TempDir()}}).Install(t.Context(), "ate-system"); !errors.Is(err, errImagesMissing) {
 		t.Fatalf("recreated empty registry reached installation: %v", err)
 	}
 	r = script(t, accountReply(c), targetReply(), reply{contains: "group exists", output: "true"}, ownerReply(c))
@@ -198,7 +198,7 @@ func TestInstallChecksImagesBeforePreparationAndCheckpoints(t *testing.T) {
 			}
 			r := script(t, append(installGuardReplies(t, c, record),
 				imageCheckReplies(c, `{"status":"missing","image":"example.invalid/substrate/podcertcontroller:experimental","checked":12,"expected":18}`)...)...)
-			err := (App{Config: c, Runner: imageBuildRunner{r, t.TempDir()}}).Install(t.Context(), component)
+			_, err := (App{Config: c, Runner: imageBuildRunner{r, t.TempDir()}}).Install(t.Context(), component)
 			if !errors.Is(err, errImagesMissing) {
 				t.Fatalf("install did not reject stale images: %v", err)
 			}
@@ -208,7 +208,7 @@ func TestInstallChecksImagesBeforePreparationAndCheckpoints(t *testing.T) {
 		c := testConfig(t)
 		want := errors.New("ownership lookup denied")
 		r := script(t, reply{contains: "group exists", err: want})
-		err := (App{Config: c, Runner: r}).Install(t.Context(), "ate-system")
+		_, err := (App{Config: c, Runner: r}).Install(t.Context(), "ate-system")
 		if !errors.Is(err, want) {
 			t.Fatalf("install did not stop at the installation's ownership guard: %v", err)
 		}
@@ -220,7 +220,7 @@ func TestInstallRejectsOtherRevisionsBeforeFetchingSource(t *testing.T) {
 	// An install record from a previous pin carries another fingerprint.
 	record := `{"data":{"installationId":"` + c.Installation.ID + `","fingerprint":"from-an-older-revision","phase":"deployed"}}`
 	for _, run := range []func(App) error{
-		func(a App) error { return a.Install(t.Context(), "ate-system") },
+		func(a App) error { _, err := a.Install(t.Context(), "ate-system"); return err },
 		func(a App) error { return a.Demo(t.Context()) },
 		func(a App) error { _, err := a.SetupClient(t.Context()); return err },
 	} {
