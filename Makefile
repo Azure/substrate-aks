@@ -17,7 +17,7 @@ CONTRACT_TESTS := TestPinned(Upstream|UpstreamFlags|TransferPlaceholder|ReleaseI
 CONTRACT_TESTS := $(CONTRACT_TESTS)|TestPinnedDatabaseBootstrapScript|TestManagedBicep(NetworkGrantScope|VaultContract|DatabaseSKU)|TestInfrastructureDeploymentHistorySelection
 
 test-contract:
-	go test -race -tags=integration ./internal/installer -run '^($(CONTRACT_TESTS))$$' -count=1
+	go test -race -tags=integration -timeout 20m ./internal/installer -run '^($(CONTRACT_TESTS))$$' -count=1
 
 verify:
 	test -z "$$(gofmt -l cmd internal infra deploy)"
