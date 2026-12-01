@@ -91,7 +91,7 @@ spec:
           ports:
             - name: otlp-grpc
               containerPort: 4317
-            - name: metrics
+            - name: otel-metrics
               containerPort: 8889
             - name: self-metrics
               containerPort: 8888
@@ -168,7 +168,7 @@ spec:
               rsName: ama-metrics
       ports:
         - protocol: TCP
-          port: metrics
+          port: otel-metrics
         - protocol: TCP
           port: self-metrics
 ---
@@ -185,7 +185,7 @@ spec:
     matchLabels:
       app: substrate-aks-otel
   podMetricsEndpoints:
-    - port: metrics
+    - port: otel-metrics
       interval: 30s
       honorLabels: true
     - port: self-metrics

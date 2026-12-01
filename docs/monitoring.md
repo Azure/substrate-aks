@@ -108,7 +108,9 @@ Upstream defaults to denying ingress in `ate-system`. A collector NetworkPolicy
 allows OTLP from the control-plane component pods in that namespace, including
 atelet's worker relay. It also allows the `ama-metrics` pods in `kube-system`
 to scrape application and self-metrics. These rules are additive to upstream's
-existing observability policy.
+existing observability policy, which admits any source on ports it names, such as
+`metrics`; the collector's scrape ports use other names, so only `ama-metrics`
+can reach them.
 
 Instance IDs are retained to keep different processes' counters separate. Only
 reviewed resource attributes are promoted to metric labels. Upstream metric

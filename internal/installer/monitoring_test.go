@@ -526,7 +526,7 @@ func TestMonitoringCollectorLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{`"port":"otlp-grpc"`, `"port":"self-metrics"`, `"kubernetes.io/metadata.name":"kube-system"`, `"rsName":"ama-metrics"`} {
+	for _, required := range []string{`"port":"otlp-grpc"`, `"port":"otel-metrics"`, `"port":"self-metrics"`, `"kubernetes.io/metadata.name":"kube-system"`, `"rsName":"ama-metrics"`} {
 		if !strings.Contains(string(encoded), required) {
 			t.Fatalf("collector ingress omitted %s: %s", required, encoded)
 		}

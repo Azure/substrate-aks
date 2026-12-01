@@ -114,6 +114,40 @@ func TestPinnedUpstreamMonitoringContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Upstream's observability policy admits any source on the ports it
+	// names, which would bypass the collector's ama-metrics-only rule.
+	upstreamOpen := map[string]bool{}
+	observability, err := child(manifestObject(t, rendered, "NetworkPolicy", "ate-system-observability"), "spec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, _ := observability["ingress"].([]any)
+	for _, raw := range rules {
+		rule, _ := raw.(map[string]any)
+		ports, _ := rule["ports"].([]any)
+		for _, port := range ports {
+			if port, ok := port.(map[string]any); ok {
+				upstreamOpen[fmt.Sprint(port["port"])] = true
+			}
+		}
+	}
+	if !upstreamOpen["metrics"] {
+		t.Fatalf("upstream observability policy changed: %v", upstreamOpen)
+	}
+	collector, err := child(manifestObject(t, monitoring, "PodMonitor", "substrate-aks-otel"), "spec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoints, _ := collector["podMetricsEndpoints"].([]any)
+	if len(endpoints) == 0 {
+		t.Fatal("collector PodMonitor has no scrape endpoints")
+	}
+	for _, raw := range endpoints {
+		endpoint, _ := raw.(map[string]any)
+		if port := fmt.Sprint(endpoint["port"]); upstreamOpen[port] {
+			t.Fatalf("collector scrape port %q is open to any source under upstream's observability policy", port)
+		}
+	}
 	monitor := manifestObject(t, monitoring, "PodMonitor", "substrate-aks-envoy")
 	spec, err := child(monitor, "spec")
 	if err != nil {
