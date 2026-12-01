@@ -59,6 +59,9 @@ func (a App) CloudPreflight(ctx context.Context) error {
 	if err := a.Config.Validate(); err != nil {
 		return err
 	}
+	if err := a.Config.validateNodeResourceGroupName(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	if err := a.account(ctx); err != nil {
