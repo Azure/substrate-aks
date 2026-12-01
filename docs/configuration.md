@@ -297,9 +297,13 @@ database authentication or CSI integration.
 
 The AKS operator (`aks.operator`) receives **Key Vault Secrets Officer on this
 vault only**, not a subscription-wide grant. Its cluster admin role already
-exposes the application's database credentials, so this adds no new access. The
-upload identity gets no vault access. Run managed database commands as the
-operator or separately grant the installer equivalent vault access.
+exposes the application's database credentials, but the vault also holds the
+PostgreSQL admin password, which cluster admin alone doesn't. `plan` and
+`provision` refuse a different `aks.operator`, even when an earlier attempt
+failed before AKS existed: restore the original operator, or destroy and
+recreate the installation. The upload identity gets no vault access. Run managed
+database commands as the operator or separately grant the installer equivalent
+vault access.
 The deployment identity also needs `Microsoft.KeyVault/vaults/deploy/action`.
 The vault has an authenticated public endpoint; pods need no Key Vault identity
 or direct vault access. After reconciling the vault and grant, provisioning waits

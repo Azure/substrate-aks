@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -576,7 +577,7 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				replies := append([]reply{accountReply(c), targetReply()}, preflight...)
 				replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)})
 				if !tc.reject {
-					replies = append(replies, reply{contains: "aks list", output: "[]"})
+					replies = append(replies, reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, "[]"))
 					replies = append(replies, reply{contains: "deployment sub what-if", output: `{"status":"Succeeded","changes":[]}`})
 				}
 				r := script(t, replies...)
@@ -590,6 +591,49 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func vaultOperatorReply(c Config, output string) reply {
+	return reply{contains: "deployment sub list --query [?name=='" + c.deploymentName() + "-vault']", output: output}
+}
+
+func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
+	const vault = `[{"operatorObjectId":{"type":"String","value":"%s"},"operatorPrincipalType":{"type":"String","value":"Group"}}]`
+	for _, tc := range []struct {
+		name, vaults string
+		reject       bool
+	}{
+		// A failed first run granted the vault to another operator before AKS existed.
+		{name: "another operator", vaults: fmt.Sprintf(vault, "55555555-5555-4555-8555-555555555555"), reject: true},
+		{name: "same operator", vaults: fmt.Sprintf(vault, "44444444-4444-4444-8444-444444444444")},
+		{name: "no vault deployment", vaults: "[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := managedTestConfig(t, DatabaseFlexible)
+			group, err := json.Marshal(object{"location": c.Azure.Location, "tags": map[string]string{
+				ownershipTag: c.Installation.ID, "substrate-aks-database": string(DatabaseFlexible),
+				"substrate-aks-database-location": c.DatabaseLocation(), "substrate-aks-database-sku": DefaultDatabaseSKU.Name,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			replies := append([]reply{accountReply(c), targetReply()}, databasePreflightReplies(c)...)
+			replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)},
+				reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, tc.vaults))
+			if !tc.reject {
+				replies = append(replies, reply{contains: "deployment sub create --name " + c.deploymentName() + "-vault", err: errors.New("vault reached")})
+			}
+			r := script(t, replies...)
+			err = (App{Config: c, Runner: r}).Provision(t.Context(), false)
+			if tc.reject {
+				if err == nil || !strings.Contains(err.Error(), "aks.operator differs from the existing installation") {
+					t.Fatalf("another operator was not refused before the vault grant: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "vault reached") {
+				t.Fatalf("the vault was not reconciled for the same operator: %v", err)
+			}
+		})
 	}
 }
 
