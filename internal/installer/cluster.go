@@ -478,14 +478,17 @@ func (a App) Status(ctx context.Context) error {
 	if err := a.installedRevisions(ctx); err != nil {
 		return err
 	}
+	// The PodMonitor API can be missing after an interrupted install or when
+	// the metrics add-on is disabled, so it must not hide pods and PVCs.
+	var monitoringErr error
 	if i.Monitoring != nil {
 		if _, err := a.runKubectl(ctx, nil, true, "get", "deployments,podmonitors.azmonitoring.coreos.com", "--namespace=ate-system"); err != nil {
-			return err
+			monitoringErr = fmt.Errorf("listing monitoring workloads: %w", err)
 		}
 	}
 	a.progress("Fetching Substrate pods and persistent volumes")
 	_, err = a.runKubectl(ctx, nil, true, "get", "pods,pvc", "--namespace=ate-system", "--output=wide")
-	return err
+	return errors.Join(monitoringErr, err)
 }
 
 // installedRevisions reports what the cluster's install record says was

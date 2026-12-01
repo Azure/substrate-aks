@@ -178,6 +178,28 @@ func TestStatusDisplaysResultsButNotSetupCommands(t *testing.T) {
 	}
 }
 
+func TestStatusListsPodsWhenPodMonitorsAreUnavailable(t *testing.T) {
+	c, i := testConfig(t), testInfrastructure()
+	c.Monitoring.Enabled = true
+	i.Monitoring = testMonitoring(c)
+	outputs, err := json.Marshal(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := errors.New(`the server doesn't have a resource type "podmonitors"`)
+	r := script(t,
+		reply{contains: "group exists", output: "true"}, ownerReply(c),
+		reply{contains: "deployment sub list", output: string(outputs)},
+		reply{contains: "aks get-credentials"},
+		reply{contains: "get configmap substrate-aks-install", output: ""},
+		reply{contains: "get deployments,podmonitors", err: want},
+		reply{contains: "get pods,pvc", output: "pod status"},
+	)
+	if err := (App{Config: c, Runner: r}).Status(t.Context()); !errors.Is(err, want) {
+		t.Fatalf("status hid the PodMonitor listing failure: %v", err)
+	}
+}
+
 func TestStatusReportsInstalledRevisionsFromTheRecord(t *testing.T) {
 	c := testConfig(t)
 	for _, tc := range []struct {
