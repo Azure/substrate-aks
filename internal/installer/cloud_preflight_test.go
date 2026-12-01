@@ -315,7 +315,13 @@ func TestRegionalSKUCatalogFollowsPagesAndPropagatesFailures(t *testing.T) {
 			if fail {
 				worker.err = want
 			}
-			data, err := (App{Config: c, Runner: script(t, page, worker)}).regionalSKUCatalog(t.Context())
+			runner := script(t, page, worker)
+			data, err := (App{Config: c, Runner: runner}).regionalSKUCatalog(t.Context())
+			for _, call := range runner.calls {
+				if !call.LargeOutput {
+					t.Fatalf("SKU catalog page would be logged: %v", call.Args)
+				}
+			}
 			if fail {
 				if !errors.Is(err, want) {
 					t.Fatalf("lost pagination failure: %v", err)

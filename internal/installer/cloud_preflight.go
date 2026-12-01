@@ -249,7 +249,7 @@ func (a App) regionalSKUCatalog(ctx context.Context) ([]byte, error) {
 	}
 	next := endpoint + "?" + params.Encode()
 	// JMESPath compares strings case-sensitively; cloudSKU matches names with EqualFold.
-	// Project only the fields the checks read, since command output is logged.
+	// Project only the fields the checks read.
 	query := "{value:value[?resourceType=='virtualMachines'].{name:name,family:family,capabilities:capabilities,restrictions:restrictions},nextLink:nextLink}"
 	var skus []json.RawMessage
 	seen := map[string]bool{}
@@ -264,7 +264,9 @@ func (a App) regionalSKUCatalog(ctx context.Context) ([]byte, error) {
 			return nil, fmt.Errorf("Azure repeated a VM SKU catalog page; availability is unverified")
 		}
 		seen[next] = true
-		data, err := a.az(ctx, "rest", "--method", "get", "--url", next, "--query", query)
+		command := a.azCommand("rest", "--method", "get", "--url", next, "--query", query)
+		command.LargeOutput = true
+		data, err := a.Runner.Run(ctx, command)
 		if err != nil {
 			return nil, err
 		}

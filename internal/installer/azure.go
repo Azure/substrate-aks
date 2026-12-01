@@ -50,7 +50,11 @@ func (a App) progress(format string, args ...any) {
 }
 
 func (a App) az(ctx context.Context, args ...string) ([]byte, error) {
-	return a.Runner.Run(ctx, Command{Args: append([]string{"az"}, append(args, "--subscription", a.Config.Azure.SubscriptionID, "--only-show-errors", "--output", "json")...)})
+	return a.Runner.Run(ctx, a.azCommand(args...))
+}
+
+func (a App) azCommand(args ...string) Command {
+	return Command{Args: append([]string{"az"}, append(args, "--subscription", a.Config.Azure.SubscriptionID, "--only-show-errors", "--output", "json")...)}
 }
 
 func (a App) account(ctx context.Context) error {
