@@ -74,7 +74,7 @@ func TestSetupCloudRestoreRiskWarning(t *testing.T) {
 			normal := successfulCloudRunner(home)
 			cloud := defaultsRunner(func(ctx context.Context, command installer.Command) ([]byte, error) {
 				if strings.Contains(strings.Join(command.Args, " "), "/providers/Microsoft.Compute/skus?") {
-					return []byte(`{"value":[{"name":"Standard_D4s_v6","family":"StandardDsv6Family","capabilities":[{"name":"vCPUs","value":"4"}]},{"name":"Standard_D4s_v5","family":"StandardDsv6Family","capabilities":[{"name":"vCPUs","value":"4"}]}]}`), nil
+					return []byte(`{"value":[{"name":"Standard_D4s_v6","family":"StandardDsv6Family","capabilities":[{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"16"},{"name":"CpuArchitectureType","value":"x64"}]},{"name":"Standard_D4s_v5","family":"StandardDsv6Family","capabilities":[{"name":"vCPUs","value":"4"},{"name":"MemoryGB","value":"16"},{"name":"CpuArchitectureType","value":"x64"}]}]}`), nil
 				}
 				return normal.Run(ctx, command)
 			})
