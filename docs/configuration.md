@@ -283,10 +283,15 @@ These resources add compute, storage, backup, Key Vault and IP charges.
 rejected before deployment. No migration, database adoption, password rotation,
 or production-readiness claim is included.
 
-The pinned application does not acquire/renew Entra database tokens. Both
-managed options therefore use generated passwords, separate owner/runtime
-logins and least-privilege roles. An installer-owned Standard Key Vault is the
-credential authority for both backends. Credentials are **not** in
+**No downgrades.** Managed PostgreSQL installations need this version of the
+installer or newer. Earlier versions can read a bundled installation's record
+but can't find the `-run-<hex>` infrastructure deployments that provisioning
+now records (see [Retry and teardown](operations.md#retry-and-teardown)).
+
+The pinned application does not acquire/renew Entra database tokens. Flexible
+Server therefore uses generated passwords, separate owner/runtime logins and
+least-privilege roles. An installer-owned Standard Key Vault is the credential
+authority for Flexible Server. Credentials are **not** in
 `installation.json` or persisted to local parameter/state files. The vault name
 is derived from the subscription, group and installation ID; keep the saved
 installation for retries.

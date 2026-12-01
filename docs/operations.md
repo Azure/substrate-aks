@@ -337,10 +337,11 @@ access diagnostics and never read passwords.
 If access still fails, retry the same installation once permissions are
 correct; a missing secret after database deployment requires restoring that secret.
 
-Secret-handling Azure, Kubernetes Secret and upstream commands suppress
-subprocess output even with `--verbose`; nonzero exits remain errors. This
-also limits automatic diagnostics. Inspect Azure deployment operations for
-provisioning failures. For bootstrap failures check service readiness, egress
+Key Vault secret reads and writes suppress subprocess output even with
+`--verbose`; nonzero exits remain errors. The bootstrap Secret and upstream
+commands show their output with passwords and DSNs redacted instead. Azure
+deployment errors are shown in full, because provisioning passes credentials
+as a Key Vault reference. For bootstrap failures check service readiness, egress
 firewall, image pulling and Job conditions; treat SQL logs and upstream records
 as sensitive. Never paste credentials or DSNs into issues.
 
@@ -515,6 +516,19 @@ or delete a group without the matching tag. An already-absent group is a safe
 no-op. After Azure deletion succeeds, `destroy` removes the installation's local
 directory, including its settings and logs. Subscription deployment history and
 the shared client remain. If `destroy` fails, local state is kept for a retry.
+
+Each full provisioning run records a subscription deployment named
+`substrate-<installation ID>-run-<hex>`, so a failed attempt doesn't replace the
+last successful outputs. Registry and managed PostgreSQL Key Vault runs add
+`substrate-<installation ID>-registry` and `-vault`. `destroy` doesn't remove
+these records. Note the installation ID before `destroy` removes the local
+directory, then delete them:
+
+```sh
+id=<installation ID>
+az deployment sub list --query "[?starts_with(name, 'substrate-$id')].name" --output tsv |
+  xargs -r -n 1 az deployment sub delete --name
+```
 
 Managed PostgreSQL servers are created in the installation's resource group,
 even when the database region differs from AKS, so group deletion removes them.
