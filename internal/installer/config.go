@@ -266,9 +266,11 @@ func readConfig(path string) (Config, error) {
 }
 
 // ValidateInstallationName validates a cluster or dedicated resource-group name.
+// Whether a long name fits the AKS node resource group name depends on the
+// region, so validateNodeResourceGroupName checks that separately.
 func ValidateInstallationName(name string) error {
 	if !namePattern.MatchString(name) {
-		return errors.New("must be 3-40 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit")
+		return errors.New("must be 3-40 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit; long names can exceed Azure's node resource group name limit in some regions, which is checked once the region is known")
 	}
 	return nil
 }
