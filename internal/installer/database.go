@@ -393,8 +393,15 @@ func (a App) bootstrapDatabase(ctx context.Context, root string, db *DatabaseInf
 	}
 	err = a.waitDatabaseBootstrap(ctx, 2*time.Second, 660*time.Second)
 	if err != nil {
-		_, diagnosticErr := a.kubectl(ctx, nil, "describe", "job", "substrate-aks-postgres-bootstrap", "--namespace=ate-system")
-		return errors.Join(fmt.Errorf("managed PostgreSQL bootstrap did not complete; check database readiness, AKS egress firewall and Key Vault credentials: %w", err), diagnosticErr)
+		err = fmt.Errorf("managed PostgreSQL bootstrap did not complete; check database readiness, AKS egress firewall and Key Vault credentials: %w", err)
+		if ctx.Err() != nil {
+			return err
+		}
+		// A hung API server must not delay cleanup.
+		describeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		_, diagnosticErr := a.kubectl(describeCtx, nil, "describe", "job", "substrate-aks-postgres-bootstrap", "--namespace=ate-system")
+		return errors.Join(err, diagnosticErr)
 	}
 	return nil
 }

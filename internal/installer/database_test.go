@@ -777,6 +777,53 @@ func TestDatabaseBootstrapFailureCleansSecretsAndDoesNotSucceed(t *testing.T) {
 	}
 }
 
+type diagnosticDeadlineRunner struct {
+	Runner
+	described bool
+	deadline  time.Time
+}
+
+func (r *diagnosticDeadlineRunner) Run(ctx context.Context, c Command) ([]byte, error) {
+	if slices.Contains(c.Args, "describe") {
+		r.described = true
+		r.deadline, _ = ctx.Deadline()
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+func TestDatabaseBootstrapDiagnosticDoesNotDelayCleanup(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "bounded", true: "skipped after cancellation"}[cancelled], func(t *testing.T) {
+			c, db := managedTestConfig(t, DatabaseFlexible)
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "pkg/postgressetup"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "pkg/postgressetup/setup.sql"), []byte("SELECT 1;"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			status := reply{contains: "get job substrate-aks-postgres-bootstrap",
+				output: `{"status":{"conditions":[{"type":"Failed","status":"True","reason":"BackoffLimitExceeded"}]}}`}
+			replies := []reply{{contains: "apply -f -"}, {contains: "delete job/"}, {contains: "create -f -"}, {contains: "apply -f -"}, status}
+			if cancelled {
+				replies[4].effect = func(Command) { cancel() }
+			} else {
+				replies = append(replies, reply{contains: "describe job"})
+			}
+			r := &diagnosticDeadlineRunner{Runner: databaseTestRunner(t, c, true, append(replies, reply{contains: "delete job/"})...)}
+			start := time.Now()
+			if err := (App{Config: c, Runner: r}).bootstrapDatabase(ctx, root, db); err == nil {
+				t.Fatal("bootstrap failure was hidden")
+			}
+			if r.described == cancelled || !cancelled && (r.deadline.IsZero() || r.deadline.Sub(start) > time.Minute) {
+				t.Fatalf("diagnostic ran %v with deadline %v; it must be bounded and skipped once the caller cancels", r.described, r.deadline)
+			}
+		})
+	}
+}
+
 func TestDatabaseBootstrapWaitObservesTerminalConditions(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
