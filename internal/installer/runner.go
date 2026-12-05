@@ -21,6 +21,9 @@ type Command struct {
 	// BinaryOutput keeps non-text stdout out of the logs; stderr is still
 	// logged for diagnostics.
 	BinaryOutput bool
+	// LargeOutput keeps bulky stdout, such as the regional VM SKU catalog,
+	// out of the logs; stderr is still logged for diagnostics.
+	LargeOutput bool
 }
 
 type Runner interface {
@@ -83,6 +86,9 @@ func (r ExecRunner) Run(ctx context.Context, c Command) ([]byte, error) {
 	} else if c.BinaryOutput {
 		stdoutWriters = []io.Writer{&stdout}
 		fmt.Fprintln(log, "[binary output not logged]")
+	} else if c.LargeOutput {
+		stdoutWriters = []io.Writer{&stdout}
+		fmt.Fprintln(log, "[large output not logged]")
 	} else if c.ShowOutput {
 		if r.Stdout != nil {
 			stdoutWriters = append(stdoutWriters, r.Stdout)

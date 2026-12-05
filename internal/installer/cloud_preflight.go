@@ -101,6 +101,9 @@ func (a App) CloudPreflight(ctx context.Context) error {
 		if err := a.guardWorkerPool(cluster); err != nil {
 			return err
 		}
+		if err := a.guardSystemPool(cluster); err != nil {
+			return err
+		}
 	}
 	a.progress("Checking subscription deployment and role-assignment permissions")
 	scope := "/subscriptions/" + a.Config.Azure.SubscriptionID
@@ -163,20 +166,25 @@ func (a App) CloudPreflight(ctx context.Context) error {
 	needed := map[string]int64{}
 	total := int64(0)
 	var skuCatalog []byte
-	for _, pool := range []struct {
-		name, size string
-		count      int
-	}{{"system", SystemVMSize, 1}, {"microvm", a.Config.AKS.WorkerPool.VMSize, a.Config.AKS.WorkerPool.Count}} {
-		count := pool.count
+	pools := []struct {
+		name, field, size string
+		count             int
+	}{{"system", "aks.systemPool.vmSize", a.Config.AKS.SystemPool.VMSize, a.Config.AKS.SystemPool.Count},
+		{"microvm", "aks.workerPool.vmSize", a.Config.AKS.WorkerPool.VMSize, a.Config.AKS.WorkerPool.Count}}
+	growing := false
+	for i, pool := range pools {
 		if cluster != nil {
 			for _, existing := range cluster.AgentPoolProfiles {
 				if existing.Name == pool.name && strings.EqualFold(existing.VMSize, pool.size) {
-					count = max(0, count-existing.Count)
+					pools[i].count = max(0, pool.count-existing.Count)
 				}
 			}
 		}
-		if count == 0 {
-			continue
+		growing = growing || pools[i].count > 0
+	}
+	for _, pool := range pools {
+		if !growing {
+			break
 		}
 		a.progress("Checking availability and CPU requirements for %s", pool.size)
 		if skuCatalog == nil {
@@ -186,11 +194,18 @@ func (a App) CloudPreflight(ctx context.Context) error {
 				return err
 			}
 		}
-		family, cpus, err := a.cloudSKU(skuCatalog, pool.size)
+		family, cpus, err := a.cloudSKU(skuCatalog, pool.size, pool.field)
 		if err != nil {
 			return err
 		}
-		additional := int64(count) * cpus
+		if pool.name == "system" {
+			if err := systemSKUFits(skuCatalog, pool.size, pool.field, cpus); err != nil {
+				return err
+			}
+		}
+		// Upgrades add one node of each pool's size (maxSurge 1 in
+		// infra/resources.bicep), including pools that do not grow.
+		additional := int64(pool.count+1) * cpus
 		needed[strings.ToLower(family)] += additional
 		total += additional
 	}
@@ -234,7 +249,7 @@ func (a App) CloudPreflight(ctx context.Context) error {
 					return fmt.Errorf("CPU quota %s has invalid usage or limit; capacity is unverified", family)
 				}
 				if required > limit-used {
-					return fmt.Errorf("insufficient %s CPU quota in %s: %d used, %d limit, %d additional required; request quota or select another region/SKU before provisioning", family, a.Config.Azure.Location, used, limit, required)
+					return fmt.Errorf("insufficient %s CPU quota in %s: %d used, %d limit, %d additional required, including one upgrade surge node per pool; request quota or select another region/SKU before provisioning", family, a.Config.Azure.Location, used, limit, required)
 				}
 			}
 			if !found {
@@ -254,7 +269,9 @@ func (a App) regionalSKUCatalog(ctx context.Context) ([]byte, error) {
 		"$filter":     {"location eq '" + strings.ReplaceAll(a.Config.Azure.Location, "'", "''") + "'"},
 	}
 	next := endpoint + "?" + params.Encode()
-	query := fmt.Sprintf("{value:value[?resourceType=='virtualMachines' && (name=='%s' || name=='%s')],nextLink:nextLink}", SystemVMSize, a.Config.AKS.WorkerPool.VMSize)
+	// JMESPath compares strings case-sensitively; cloudSKU matches names with EqualFold.
+	// Project only the fields the checks read.
+	query := "{value:value[?resourceType=='virtualMachines'].{name:name,family:family,capabilities:capabilities,restrictions:restrictions},nextLink:nextLink}"
 	var skus []json.RawMessage
 	seen := map[string]bool{}
 	for next != "" {
@@ -268,7 +285,9 @@ func (a App) regionalSKUCatalog(ctx context.Context) ([]byte, error) {
 			return nil, fmt.Errorf("Azure repeated a VM SKU catalog page; availability is unverified")
 		}
 		seen[next] = true
-		data, err := a.az(ctx, "rest", "--method", "get", "--url", next, "--query", query)
+		command := a.azCommand("rest", "--method", "get", "--url", next, "--query", query)
+		command.LargeOutput = true
+		data, err := a.Runner.Run(ctx, command)
 		if err != nil {
 			return nil, err
 		}
@@ -291,7 +310,7 @@ func (a App) regionalSKUCatalog(ctx context.Context) ([]byte, error) {
 	return json.Marshal(skus)
 }
 
-func (a App) cloudSKU(data []byte, size string) (string, int64, error) {
+func (a App) cloudSKU(data []byte, size, field string) (string, int64, error) {
 	var skus []struct {
 		Name, Family string
 		Capabilities []struct{ Name, Value string }
@@ -319,6 +338,18 @@ func (a App) cloudSKU(data []byte, size string) (string, int64, error) {
 				}
 			}
 		}
+		architecture := ""
+		for _, capability := range sku.Capabilities {
+			if capability.Name == "CpuArchitectureType" {
+				architecture = capability.Value
+			}
+		}
+		if architecture == "" {
+			return "", 0, fmt.Errorf("VM SKU %s has no CPU architecture information, so x64 compatibility is unverified; set %s to another size", size, field)
+		}
+		if !strings.EqualFold(architecture, "x64") {
+			return "", 0, fmt.Errorf("VM size %s uses the %s CPU architecture, but Substrate needs x64 (amd64) nodes; set %s to another, x64 size such as %s", size, architecture, field, DefaultSystemVMSize)
+		}
 		for _, capability := range sku.Capabilities {
 			if capability.Name == "vCPUs" && sku.Family != "" {
 				cpus, err := strconv.ParseInt(capability.Value, 10, 64)
@@ -331,6 +362,37 @@ func (a App) cloudSKU(data []byte, size string) (string, int64, error) {
 		return "", 0, fmt.Errorf("VM SKU %s has no usable CPU/family information", size)
 	}
 	return "", 0, fmt.Errorf("VM SKU %s is not available in %s", size, a.Config.Azure.Location)
+}
+
+// systemSKUFits checks AKS's system pool minimum of 4 vCPUs and 4 GB of memory.
+func systemSKUFits(data []byte, size, field string, cpus int64) error {
+	var skus []struct {
+		Name         string
+		Capabilities []struct{ Name, Value string }
+	}
+	if err := json.Unmarshal(data, &skus); err != nil {
+		return fmt.Errorf("reading VM SKU %s: %w", size, err)
+	}
+	for _, sku := range skus {
+		if !strings.EqualFold(sku.Name, size) {
+			continue
+		}
+		for _, capability := range sku.Capabilities {
+			if capability.Name != "MemoryGB" {
+				continue
+			}
+			memory, err := strconv.ParseFloat(capability.Value, 64)
+			if err != nil || !(memory > 0) {
+				return fmt.Errorf("VM SKU %s has invalid memory capability", size)
+			}
+			if cpus < 4 || memory < 4 {
+				return fmt.Errorf("VM size %s has %d vCPUs and %g GB of memory, but AKS system pools need at least 4 vCPUs and 4 GB; set %s to a larger size such as %s", size, cpus, memory, field, DefaultSystemVMSize)
+			}
+			return nil
+		}
+		break
+	}
+	return fmt.Errorf("VM SKU %s has no memory information, so the AKS system pool minimum is unverified; set %s to another size", size, field)
 }
 
 // ephemeralOSDiskFits checks that size supports ephemeral OS disks and that
