@@ -94,14 +94,17 @@ func (a App) provisionDatabaseVault(ctx context.Context, dir string) error {
 	c := a.Config
 	a.progress("Creating or reconciling the database credential Key Vault")
 	params := map[string]any{}
-	for key, value := range map[string]string{
+	for key, value := range map[string]any{
 		"location": c.Azure.Location, "resourceGroupName": c.Azure.ResourceGroup,
 		"installationId": c.Installation.ID, "databaseBackend": string(c.Database.Backend),
 		"databaseLocation": c.DatabaseLocation(), "databaseSkuName": c.Database.ComputeSKU().Name,
 		"databaseSkuTier": c.Database.ComputeSKU().Tier, "vaultName": c.databaseVaultName(),
 		"operatorObjectId": c.AKS.Operator.ObjectID, "operatorPrincipalType": c.AKS.Operator.PrincipalType,
+		// The vault deployment rewrites the group's tags, so it must record the
+		// same monitoring mode as the main template for an interrupted retry.
+		"monitoringEnabled": c.Monitoring.Enabled, "monitoringLocation": c.MonitoringLocation(),
 	} {
-		params[key] = map[string]string{"value": value}
+		params[key] = map[string]any{"value": value}
 	}
 	data, err := json.Marshal(map[string]any{"parameters": params})
 	if err != nil {

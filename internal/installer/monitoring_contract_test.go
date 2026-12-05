@@ -3,7 +3,9 @@
 package installer
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -213,6 +215,7 @@ func TestPinnedUpstreamMonitoringContract(t *testing.T) {
 
 type predictedResource struct {
 	Type       string
+	Tags       map[string]string
 	Properties map[string]any
 }
 
@@ -241,9 +244,17 @@ func snapshotResources(t *testing.T, template string, params map[string]string) 
 	if err := os.WriteFile(paramFile, []byte(file.String()), 0600); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.CommandContext(t.Context(), "az", "bicep", "snapshot", "--file", paramFile, "--only-show-errors",
-		"--subscription-id", "22222222-2222-4222-8222-222222222222", "--resource-group", "substrate-test",
-		"--location", "eastus2", "--tenant-id", "66666666-6666-4666-8666-666666666666")
+	args := []string{"bicep", "snapshot", "--file", paramFile, "--only-show-errors",
+		"--subscription-id", "22222222-2222-4222-8222-222222222222",
+		"--location", "eastus2", "--tenant-id", "66666666-6666-4666-8666-666666666666"}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "targetScope = 'subscription'") {
+		args = append(args, "--resource-group", "substrate-test")
+	}
+	command := exec.CommandContext(t.Context(), "az", args...)
 	if output, err := command.CombinedOutput(); err != nil {
 		if exec.CommandContext(t.Context(), "az", "bicep", "snapshot", "--help").Run() != nil {
 			t.Fatalf("contract tests need az bicep snapshot, which requires Bicep CLI 0.41.2 or later; "+
@@ -333,6 +344,59 @@ func TestManagedBicepMonitoringContract(t *testing.T) {
 			if properties["principalId"] != "33333333-3333-4333-8333-333333333333" ||
 				(tc.principalType == "" && sent) || (tc.principalType != "" && got != tc.principalType) {
 				t.Fatalf("Grafana Admin does not follow the asset publisher identity and type %q: %v", tc.principalType, properties)
+			}
+		})
+	}
+}
+
+func TestManagedBicepVaultMonitoringRetry(t *testing.T) {
+	for _, monitoring := range []MonitoringConfig{{}, {Enabled: true, Location: "westus3"}} {
+		t.Run(fmt.Sprint("monitoring=", monitoring.Enabled), func(t *testing.T) {
+			c, _ := managedTestConfig(t, DatabaseFlexible)
+			c.Monitoring = monitoring
+			// The install stops after the vault deployment rewrites the group's tags.
+			interrupted := errors.New("vault access wait interrupted")
+			var input []byte
+			runner := databaseRunnerFunc(func(_ context.Context, command Command) ([]byte, error) {
+				if strings.Contains(strings.Join(command.Args, " "), "database-vault.bicep") {
+					input = command.Input
+					return []byte("{}"), nil
+				}
+				return nil, interrupted
+			})
+			if err := (App{Config: c, Runner: runner}).provisionDatabaseVault(t.Context(), "../../infra"); !errors.Is(err, interrupted) {
+				t.Fatalf("vault step was not interrupted after its deployment: %v", err)
+			}
+			var document struct {
+				Parameters map[string]struct{ Value any }
+			}
+			if err := json.Unmarshal(input, &document); err != nil {
+				t.Fatal(err)
+			}
+			params := map[string]string{}
+			for name, parameter := range document.Parameters {
+				if text, ok := parameter.Value.(string); ok {
+					params[name] = "'" + text + "'"
+				} else {
+					params[name] = fmt.Sprint(parameter.Value)
+				}
+			}
+			var tags map[string]string
+			for _, resource := range snapshotResources(t, "database-vault.bicep", params) {
+				if resource.Type == "Microsoft.Resources/resourceGroups" {
+					tags = resource.Tags
+				}
+			}
+			if tags == nil {
+				t.Fatal("vault deployment no longer tags the resource group")
+			}
+			group, err := json.Marshal(object{"location": c.Azure.Location, "tags": tags})
+			if err != nil {
+				t.Fatal(err)
+			}
+			retry := script(t, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)})
+			if err := (App{Config: c, Runner: retry}).ownedGroup(t.Context(), false); err != nil {
+				t.Fatalf("rerun with the same config refused after an interrupted vault step: %v (tags %v)", err, tags)
 			}
 		})
 	}
