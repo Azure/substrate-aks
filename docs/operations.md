@@ -508,9 +508,10 @@ Recent runs recorded in pull requests:
 The [CI workflow](../.github/workflows/ci.yml) runs the unit, pseudo-terminal,
 pinned-source contract, and Bicep checks (see
 [development checks](../CONTRIBUTING.md#development-checks)) on every pull
-request and nightly on `main`. Live installs are still run by hand;
-[#27](https://github.com/Azure/substrate-aks/issues/27) tracks a scheduled live
-install on AKS.
+request and nightly on `main`. It also repeats the unit tests without the race
+detector, whose slowdown can hide timing flakes. Live installs are still run
+by hand; [#27](https://github.com/Azure/substrate-aks/issues/27) tracks a
+scheduled live install on AKS.
 
 ### Memory restore needs matching CPUs
 

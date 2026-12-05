@@ -22,6 +22,7 @@ make bicep
 | --- | --- |
 | `make verify` | Formatting, vet, and module consistency |
 | `make test-unit` | Race-enabled unit tests |
+| `make test-repeat` | Unit tests run `TEST_COUNT` times (default 3) without the race detector, whose slowdown can hide timing flakes |
 | `make test-contract` | Compatibility with disposable checkouts of the exact Substrate and plugin pins |
 | `make test` | Unit tests and contracts |
 | `make bicep` | Compile the infrastructure template |
@@ -31,7 +32,7 @@ plugin sources, module downloads, `ghcr.io`, and the microVM asset releases on
 GitHub. Missing prerequisites fail the tests rather than skipping them.
 No check above provisions Azure resources. The
 [CI workflow](.github/workflows/ci.yml) runs each of them on every pull request
-and nightly on `main`.
+and nightly on `main`; the nightly run repeats the unit tests 20 times.
 
 To use existing pristine checkouts of the pins:
 
