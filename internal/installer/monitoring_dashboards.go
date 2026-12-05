@@ -78,7 +78,8 @@ func (a App) monitoringDashboards(i Infrastructure) []object {
 		}},
 		{"Workers and actor lifecycle", []applicationMetric{
 			{11, "Workers by state", "short", "Pool namespace and name identify a pool together.",
-				`sum by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state) (ate_workerpool_workers)`},
+				// Every api-server replica reports the full inventory.
+				`sum by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state) (max by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state, ate_sandbox_class) (ate_workerpool_workers))`},
 			{12, "Worker readiness gap", "short", "Desired minus ready workers; a sustained positive gap indicates undelivered capacity.",
 				`sum by (ate_workerpool_namespace, ate_workerpool_name) (ate_workerpool_desired_workers) - sum by (ate_workerpool_namespace, ate_workerpool_name) (ate_workerpool_ready_workers)`},
 			{7, "Actor lifecycle p95 latency", "s", "Includes success and failure; use the failure-rate panel to interpret it.",

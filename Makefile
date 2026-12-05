@@ -14,7 +14,7 @@ test-unit:
 	go test -race ./...
 
 CONTRACT_TESTS := TestPinned(Upstream|UpstreamMonitoring|UpstreamFlags|TransferPlaceholder|ReleaseInventory|MicroVMAssets|ManagedPostgres|ImagePublisher|ImageCheck|PodmanPublisher)Contract
-CONTRACT_TESTS := $(CONTRACT_TESTS)|TestPinnedDatabaseBootstrapScript|TestManagedBicep(NetworkGrantScope|VaultContract|VaultMonitoringRetry|DatabaseSKU|MonitoringContract)|TestInfrastructureDeploymentHistorySelection
+CONTRACT_TESTS := $(CONTRACT_TESTS)|TestPinnedDatabaseBootstrapScript|TestManagedBicep(NetworkGrantScope|VaultContract|VaultMonitoringRetry|DatabaseSKU|MonitoringContract)|TestInfrastructureDeploymentHistorySelection|TestMonitoringWorkerInventoryContract
 
 test-contract:
 	go test -race -tags=integration -timeout 20m ./internal/installer -run '^($(CONTRACT_TESTS))$$' -count=1

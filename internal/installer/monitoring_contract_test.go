@@ -401,3 +401,54 @@ func TestManagedBicepVaultMonitoringRetry(t *testing.T) {
 		})
 	}
 }
+
+// promtool evaluates dashboard queries with the real PromQL engine.
+const promtoolImage = "prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996"
+
+func TestMonitoringWorkerInventoryContract(t *testing.T) {
+	var query string
+	for _, dashboard := range (App{Config: testConfig(t)}).monitoringDashboards(testInfrastructure()) {
+		for _, panel := range dashboard["panels"].([]object) {
+			if panel["title"] == "Workers by state" {
+				query = panel["targets"].([]object)[0]["expr"].(string)
+			}
+		}
+	}
+	if query == "" {
+		t.Fatal("workers panel is missing")
+	}
+	// Every ate-api-server replica reports the full inventory, with its own
+	// process labels; a rollout briefly adds a third reporter.
+	var series strings.Builder
+	for _, pod := range []string{"ate-api-server-a", "ate-api-server-b", "ate-api-server-c"} {
+		for _, point := range []struct {
+			state, class string
+			workers      int
+		}{{"idle", "gvisor", 3}, {"idle", "unknown", 1}, {"at_capacity", "gvisor", 2}} {
+			fmt.Fprintf(&series, "      - series: 'ate_workerpool_workers{service_name=\"ate-api-server\",service_instance_id=%q,pod=%q,"+
+				"ate_workerpool_namespace=\"team\",ate_workerpool_name=\"pool\",ate_worker_state=%q,ate_sandbox_class=%q}'\n"+
+				"        values: '%dx5'\n", pod+"-id", pod, point.state, point.class, point.workers)
+		}
+	}
+	test := fmt.Sprintf(`tests:
+  - interval: 1m
+    input_series:
+%s    promql_expr_test:
+      - expr: %q
+        eval_time: 2m
+        exp_samples:
+          - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool",ate_worker_state="idle"}'
+            value: 4
+          - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool",ate_worker_state="at_capacity"}'
+            value: 2
+`, series.String(), query)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "workers.yaml"), []byte(test), 0644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.CommandContext(t.Context(), "docker", "run", "--rm", "--network=none", "--entrypoint=promtool",
+		"-v", dir+":/work:ro", promtoolImage, "test", "rules", "/work/workers.yaml").CombinedOutput()
+	if err != nil {
+		t.Fatalf("workers panel does not count each worker once across api-server replicas: %v\n%s", err, output)
+	}
+}
