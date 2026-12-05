@@ -1,4 +1,6 @@
-.PHONY: build setup test test-unit test-contract verify bicep
+.PHONY: build setup test test-unit test-repeat test-contract verify bicep
+
+TEST_COUNT ?= 3
 
 build:
 	go build -o bin/substrate-aks ./cmd/substrate-aks
@@ -12,6 +14,11 @@ test: test-unit test-contract
 
 test-unit:
 	go test -race ./...
+
+# The race detector slows tests enough to hide timing flakes, so repeat them
+# without it; set TEST_COUNT for more runs.
+test-repeat:
+	go test -count=$(TEST_COUNT) ./...
 
 test-contract:
 	go test -race -tags=integration -timeout 20m ./internal/installer -run '^TestPinned(Upstream|UpstreamFlags|TransferPlaceholder|ReleaseInventory|MicroVMAssets|ImagePublisher|ImageCheck|PodmanPublisher)Contract$$' -count=1
