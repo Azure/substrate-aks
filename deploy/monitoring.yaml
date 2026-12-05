@@ -155,7 +155,7 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [ate-api-server, ate-controller, ate-idp-server, atelet, atenet-router]
+                values: [ate-api-server, ate-controller, ate-idp-server, atelet, atenet-egress, atenet-router]
       ports:
         - protocol: TCP
           port: otlp-grpc

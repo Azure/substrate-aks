@@ -74,11 +74,57 @@ func TestPinnedUpstreamMonitoringContract(t *testing.T) {
 	if encoded, err := json.Marshal(atenetRouter["envFrom"]); err != nil || !strings.Contains(string(encoded), `"name":"ate-otel-config"`) {
 		t.Fatalf("router no longer reads the shared telemetry configuration: %s, %v", encoded, err)
 	}
-	for _, workload := range []struct{ kind, name string }{
-		{"Deployment", "ate-api-server"}, {"Deployment", "ate-controller"},
-		{"DaemonSet", "atelet"}, {"Deployment", "atenet-router"},
+	monitoring, err := deploy.Monitoring()
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectorPolicy, err := child(manifestObject(t, monitoring, "NetworkPolicy", "substrate-aks-otel"), "spec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otlpSources := map[string]bool{}
+	policyRules, _ := collectorPolicy["ingress"].([]any)
+	for _, raw := range policyRules {
+		rule, _ := raw.(map[string]any)
+		if encoded, err := json.Marshal(rule["ports"]); err != nil || !strings.Contains(string(encoded), `"port":"otlp-grpc"`) {
+			continue
+		}
+		peers, _ := rule["from"].([]any)
+		for _, peer := range peers {
+			selector, _ := peer.(map[string]any)["podSelector"].(map[string]any)
+			expressions, _ := selector["matchExpressions"].([]any)
+			for _, expression := range expressions {
+				if expression, ok := expression.(map[string]any); ok && expression["key"] == "app" && expression["operator"] == "In" {
+					values, _ := expression["values"].([]any)
+					for _, value := range values {
+						otlpSources[fmt.Sprint(value)] = true
+					}
+				}
+			}
+		}
+	}
+	// ate-setup applies the egress gateway on its own, outside the base.
+	egress, err := os.ReadFile(filepath.Join(dest, "manifests/ate-install/atenet-egress.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, workload := range []struct {
+		manifest   []byte
+		kind, name string
+	}{
+		{rendered, "Deployment", "ate-api-server"}, {rendered, "Deployment", "ate-controller"},
+		{rendered, "DaemonSet", "atelet"}, {rendered, "Deployment", "atenet-router"},
+		{egress, "Deployment", "atenet-egress"},
 	} {
-		pod, err := nested(manifestObject(t, rendered, workload.kind, workload.name), "spec", "template", "spec")
+		template, err := nested(manifestObject(t, workload.manifest, workload.kind, workload.name), "spec", "template")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pod, err := child(template, "spec")
+		if err != nil {
+			t.Fatal(err)
+		}
+		labels, err := nested(template, "metadata", "labels")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,6 +147,9 @@ func TestPinnedUpstreamMonitoringContract(t *testing.T) {
 		if !configured {
 			t.Fatalf("%s no longer consumes the shared telemetry configuration", workload.name)
 		}
+		if !otlpSources[fmt.Sprint(labels["app"])] {
+			t.Fatalf("collector NetworkPolicy drops OTLP from %s (app=%v)", workload.name, labels["app"])
+		}
 	}
 	router, err := nested(manifestObject(t, rendered, "Deployment", "atenet-router"), "spec", "template", "spec")
 	if err != nil {
@@ -109,10 +158,6 @@ func TestPinnedUpstreamMonitoringContract(t *testing.T) {
 	encoded, err := json.Marshal(router)
 	if err != nil || !strings.Contains(string(encoded), `"name":"envoy-metrics"`) {
 		t.Fatalf("upstream no longer exposes the Envoy metrics port: %v", err)
-	}
-	monitoring, err := deploy.Monitoring()
-	if err != nil {
-		t.Fatal(err)
 	}
 	// Upstream's observability policy admits any source on the ports it
 	// names, which would bypass the collector's ama-metrics-only rule.
