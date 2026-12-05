@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+// keyVaultSecretsOfficerRole is the role infra/vault.bicep grants aks.operator on the database vault.
+const keyVaultSecretsOfficerRole = "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"
+
+var errOperatorChanged = errors.New("aks.operator differs from the existing installation; restore its original objectId and principalType. Operator changes require a separately reviewed migration")
+
 type clusterState struct {
 	Name                 string
 	DisableLocalAccounts bool
@@ -93,21 +98,44 @@ func (a App) guardOperator(ctx context.Context) (*clusterState, error) {
 	if !a.Config.ManagedDatabase() {
 		return nil, nil
 	}
-	// The database vault grants aks.operator before AKS exists, so an earlier failed run may already have bound it.
-	data, err = a.az(ctx, "deployment", "sub", "list", "--query", "[?name=='"+a.Config.deploymentName()+"-vault'].properties.parameters")
+	// The database vault grants aks.operator before AKS exists, so an earlier failed run may already have granted another operator.
+	return nil, a.guardVaultOperator(ctx)
+}
+
+// guardVaultOperator refuses when anyone other than aks.operator holds Key Vault
+// Secrets Officer on an existing database vault. It reads the role assignments
+// themselves because ARM prunes old deployment records.
+func (a App) guardVaultOperator(ctx context.Context) error {
+	c := a.Config
+	unverified := fmt.Sprintf("cannot verify the operator of database Key Vault %s; check that you can read the vault and its role assignments in resource group %s, then retry",
+		c.databaseVaultName(), c.Azure.ResourceGroup)
+	data, err := a.az(ctx, "resource", "list", "--resource-group", c.Azure.ResourceGroup,
+		"--resource-type", "Microsoft.KeyVault/vaults", "--name", c.databaseVaultName(), "--query", "[].id")
 	if err != nil {
-		return nil, fmt.Errorf("checking the existing database vault operator: %w", err)
+		return fmt.Errorf("%s: %w", unverified, err)
 	}
-	var vaults []map[string]struct{ Value json.RawMessage }
+	var vaults []string
 	if err := json.Unmarshal(data, &vaults); err != nil || vaults == nil {
-		return nil, errors.New("invalid database vault deployment listing; the existing operator is unverified")
+		return errors.New(unverified + ": invalid vault listing")
 	}
-	for _, parameters := range vaults {
-		if err := a.checkDeployedOperator("existing database vault deployment", parameters); err != nil {
-			return nil, err
+	if len(vaults) == 0 {
+		return nil
+	}
+	data, err = a.az(ctx, "role", "assignment", "list", "--scope", c.databaseVaultID(),
+		"--role", keyVaultSecretsOfficerRole, "--query", "[].principalId")
+	if err != nil {
+		return fmt.Errorf("%s: %w", unverified, err)
+	}
+	var principals []string
+	if err := json.Unmarshal(data, &principals); err != nil || principals == nil {
+		return errors.New(unverified + ": invalid role assignment listing")
+	}
+	for _, principal := range principals {
+		if c.AKS.Operator == nil || !strings.EqualFold(principal, c.AKS.Operator.ObjectID) {
+			return errOperatorChanged
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 func (a App) checkDeployedOperator(source string, parameters map[string]struct{ Value json.RawMessage }) error {
@@ -131,7 +159,7 @@ func (a App) checkDeployedOperator(source string, parameters map[string]struct{ 
 	}
 	operator := a.Config.AKS.Operator
 	if operator == nil && *objectID != "" || operator != nil && (!strings.EqualFold(operator.ObjectID, *objectID) || operator.PrincipalType != *principalType) {
-		return errors.New("aks.operator differs from the existing installation; restore its original objectId and principalType. Operator changes require a separately reviewed migration")
+		return errOperatorChanged
 	}
 	return nil
 }
