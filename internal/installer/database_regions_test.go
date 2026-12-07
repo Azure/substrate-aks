@@ -45,6 +45,8 @@ func TestFlexibleDatabaseRegionCapabilities(t *testing.T) {
 		sku              DatabaseSKU
 	}{
 		{name: "supported with null status", data: flexibleCapabilitiesJSON},
+		// The deprecated restricted field is a string enum that current responses omit.
+		{name: "deprecated restricted field", data: strings.Replace(flexibleCapabilitiesJSON, `"restricted":null`, `"restricted":"Disabled"`, 1)},
 		{name: "chosen SKU in its tier", data: memory, sku: chosen},
 		{name: "chosen SKU absent", data: flexibleCapabilitiesJSON, sku: chosen, want: "PostgreSQL 17 MemoryOptimized Standard_E4ds_v5"},
 		{name: "chosen SKU under another tier", data: strings.Replace(memory, `"MemoryOptimized"`, `"GeneralPurpose"`, 1), sku: chosen, want: "required PostgreSQL 17"},
@@ -54,7 +56,6 @@ func TestFlexibleDatabaseRegionCapabilities(t *testing.T) {
 		{name: "no PostgreSQL 17", data: strings.ReplaceAll(flexibleCapabilitiesJSON, `"17"`, `"16"`), want: "required PostgreSQL 17"},
 		{name: "wrong tier", data: strings.ReplaceAll(flexibleCapabilitiesJSON, `"GeneralPurpose"`, `"Burstable"`), want: "required PostgreSQL 17"},
 		{name: "wrong SKU", data: strings.ReplaceAll(flexibleCapabilitiesJSON, `"Standard_D2ads_v5"`, `"Standard_D4ads_v5"`), want: "required PostgreSQL 17"},
-		{name: "restricted SKU", data: strings.ReplaceAll(flexibleCapabilitiesJSON, `"name":"Standard_D2ads_v5"`, `"name":"Standard_D2ads_v5","restricted":true`), want: "required PostgreSQL 17"},
 		{name: "no capabilities", data: "[]", want: "required PostgreSQL 17"},
 		{name: "null", data: "null", want: "reading Flexible Server"},
 		{name: "wrong shape", data: "{}", want: "reading Flexible Server"},
