@@ -22,6 +22,7 @@ make bicep
 | --- | --- |
 | `make verify` | Formatting, vet, and module consistency |
 | `make test-unit` | Race-enabled unit tests |
+| `make test-repeat` | Unit tests run `TEST_COUNT` times (default 3) without the race detector, whose slowdown can hide timing flakes |
 | `make test-contract` | Compatibility with disposable checkouts of the exact Substrate and plugin pins |
 | `make test` | Unit tests and contracts |
 | `make bicep` | Compile the infrastructure template |
@@ -29,12 +30,14 @@ make bicep
 Contract tests need Git, Go, `kubectl`, and network access to the Substrate and
 plugin sources, module downloads, `ghcr.io`, and the microVM asset releases on
 GitHub. Missing prerequisites fail the tests rather than skipping them.
-No check above provisions Azure resources.
+No check above provisions Azure resources. The
+[CI workflow](.github/workflows/ci.yml) runs each of them on every pull request
+and nightly on `main`; the nightly run repeats the unit tests 20 times.
 
 To use existing pristine checkouts of the pins:
 
 ```sh
-go test -race -tags=integration ./internal/installer \
+go test -race -tags=integration -timeout 20m ./internal/installer \
   -run 'TestPinned.*Contract' -count=1 -args \
   -contract-root /absolute/path/to/pinned/substrate \
   -plugin-contract-root /absolute/path/to/pinned/objectstore-azure-blob

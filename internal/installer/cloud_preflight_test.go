@@ -220,6 +220,19 @@ func TestCloudPreflightChecksReadOnlyCapacityAndPermissions(t *testing.T) {
 	}
 }
 
+func TestCloudPreflightRefusesOverlongNodeResourceGroup(t *testing.T) {
+	c := testConfig(t)
+	c.Azure.ResourceGroup, c.AKS.ClusterName = strings.Repeat("a", 40), strings.Repeat("b", 40)
+	r := script(t)
+	const want = "AKS node resource group name"
+	if err := (App{Config: c, Runner: r}).CloudPreflight(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("CloudPreflight() = %v, want %q", err, want)
+	}
+	if len(r.calls) != 0 {
+		t.Fatalf("preflight ran %d commands before refusing", len(r.calls))
+	}
+}
+
 func TestCloudPreflightRetryChecksOnlyAdditionalCapacity(t *testing.T) {
 	for _, count := range []int{1, 2} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {

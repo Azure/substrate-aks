@@ -227,6 +227,8 @@ func DefaultConfig() Config {
 	}
 }
 
+const maxNodeResourceGroupName = 80
+
 var (
 	uuidPattern   = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 	namePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
@@ -276,9 +278,26 @@ func readConfig(path string) (Config, error) {
 }
 
 // ValidateInstallationName validates a cluster or dedicated resource-group name.
+// Whether a long name fits the AKS node resource group name depends on the
+// region, so validateNodeResourceGroupName checks that separately.
 func ValidateInstallationName(name string) error {
 	if !namePattern.MatchString(name) {
-		return errors.New("must be 3-40 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit")
+		return errors.New("must be 3-40 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit; long names can exceed Azure's node resource group name limit in some regions, which is checked once the region is known")
+	}
+	return nil
+}
+
+// validateNodeResourceGroupName rejects names AKS cannot deploy. It is not
+// part of Validate, so existing records with such names still load and can be
+// destroyed.
+func (c Config) validateNodeResourceGroupName() error {
+	// infra/resources.bicep leaves nodeResourceGroup unset, so AKS names it
+	// MC_<resourceGroup>_<clusterName>_<location> and rejects names over 80
+	// characters with InvalidParameter during deployment validation
+	// (Microsoft.ContainerService/managedClusters API version 2025-05-01).
+	if n := len("MC_" + c.Azure.ResourceGroup + "_" + c.AKS.ClusterName + "_" + c.Azure.Location); n > maxNodeResourceGroupName {
+		return fmt.Errorf("azure.resourceGroup and aks.clusterName make the AKS node resource group name %d characters (MC_<resourceGroup>_<clusterName>_<location>), over the limit of %d; in %s an installation name used for both can be at most %d characters",
+			n, maxNodeResourceGroupName, c.Azure.Location, (maxNodeResourceGroupName-len("MC___")-len(c.Azure.Location))/2)
 	}
 	return nil
 }

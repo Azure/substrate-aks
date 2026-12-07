@@ -75,6 +75,9 @@ func (a App) CloudPreflight(ctx context.Context) error {
 	if err := a.Config.Validate(); err != nil {
 		return err
 	}
+	if err := a.Config.validateNodeResourceGroupName(); err != nil {
+		return err
+	}
 	if risk, refused := a.Config.AKS.WorkerPool.CPUGenerationRisk(); refused {
 		return errors.New(risk)
 	} else if risk != "" {
