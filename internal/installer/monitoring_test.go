@@ -390,15 +390,21 @@ func TestMonitoringAcceptsIdleInstallation(t *testing.T) {
 }
 
 func TestMonitoringQueryErrors(t *testing.T) {
-	for _, retryable := range []bool{false, true} {
-		t.Run(map[bool]string{false: "invalid-query", true: "permissions-propagating"}[retryable], func(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		message   string
+		retryable bool
+	}{
+		{"invalid-query", "Bad Request: invalid expression", false},
+		{"permissions-propagating", "Forbidden: role assignment is propagating", true},
+		// Grafana reports a downstream 403 from the query endpoint as an HTTP 400.
+		{"downstream-permissions-propagating", `Bad Request({"message":"Query data error","error":"request failed with status code 403"})`, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			c := testConfig(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			want := errors.New("Bad Request: invalid expression")
-			if retryable {
-				want = errors.New("Forbidden: role assignment is propagating")
-			}
+			want, retryable := errors.New(test.message), test.retryable
 			r := script(t, reply{contains: "/api/ds/query", err: want, effect: func(Command) {
 				if retryable {
 					cancel()

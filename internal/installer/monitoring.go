@@ -112,7 +112,8 @@ func monitoringWait(ctx context.Context) error {
 }
 
 func transientGrafanaError(err error) bool {
-	for _, status := range []string{"Forbidden", "Bad Gateway", "Service Unavailable", "Too Many Requests", "Gateway Timeout"} {
+	// Grafana reports a downstream 403 from a data source as an HTTP 400.
+	for _, status := range []string{"Forbidden", "status code 403", "Bad Gateway", "Service Unavailable", "Too Many Requests", "Gateway Timeout"} {
 		if strings.Contains(err.Error(), status) {
 			return true
 		}
