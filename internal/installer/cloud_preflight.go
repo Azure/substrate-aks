@@ -286,7 +286,7 @@ func (a App) regionalSKUCatalog(ctx context.Context) ([]byte, error) {
 		}
 		seen[next] = true
 		command := a.azCommand("rest", "--method", "get", "--url", next, "--query", query)
-		command.LargeOutput = true
+		command.BinaryOutput = true
 		data, err := a.Runner.Run(ctx, command)
 		if err != nil {
 			return nil, err

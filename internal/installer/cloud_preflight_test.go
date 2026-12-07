@@ -467,7 +467,7 @@ func TestRegionalSKUCatalogFollowsPagesAndPropagatesFailures(t *testing.T) {
 			runner := script(t, page, worker)
 			data, err := (App{Config: c, Runner: runner}).regionalSKUCatalog(t.Context())
 			for _, call := range runner.calls {
-				if !call.LargeOutput {
+				if !call.BinaryOutput {
 					t.Fatalf("SKU catalog page would be logged: %v", call.Args)
 				}
 			}
