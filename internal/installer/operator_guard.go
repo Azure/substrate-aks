@@ -121,8 +121,10 @@ func (a App) guardVaultOperator(ctx context.Context) error {
 	if err := json.Unmarshal(data, &vault); err != nil || vault == "" {
 		return errors.New(unverified + ": invalid vault response")
 	}
+	// Filling names calls Microsoft Graph, which conditional access may block.
 	data, err = a.az(ctx, "role", "assignment", "list", "--scope", c.databaseVaultID(),
-		"--role", keyVaultSecretsOfficerRole, "--query", "[].principalId")
+		"--role", keyVaultSecretsOfficerRole, "--query", "[].principalId",
+		"--fill-principal-name", "false", "--fill-role-definition-name", "false")
 	if err != nil {
 		return fmt.Errorf("%s: %w", unverified, err)
 	}

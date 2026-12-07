@@ -660,7 +660,7 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 				reply{contains: "aks list", output: "[]"}, vault)
 			if tc.officers != nil {
 				officers := *tc.officers
-				officers.contains = "role assignment list --scope " + c.databaseVaultID() + " --role b86a8fe4-44ce-4948-aee5-eccb2c155cd7 --query [].principalId"
+				officers.contains = "role assignment list --scope " + c.databaseVaultID() + " --role b86a8fe4-44ce-4948-aee5-eccb2c155cd7 --query [].principalId --fill-principal-name false --fill-role-definition-name false"
 				replies = append(replies, officers)
 			}
 			if tc.reject == "" {
