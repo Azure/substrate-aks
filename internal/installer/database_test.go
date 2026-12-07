@@ -583,7 +583,7 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				replies := append([]reply{accountReply(c), targetReply()}, preflight...)
 				replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)})
 				if !tc.reject {
-					replies = append(replies, reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, "[]"))
+					replies = append(replies, reply{contains: "aks list", output: "[]"}, vaultAbsentReply(c))
 					replies = append(replies, reply{contains: "deployment sub what-if", output: `{"status":"Succeeded","changes":[]}`})
 				}
 				r := script(t, replies...)
@@ -600,20 +600,44 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 	}
 }
 
-func vaultOperatorReply(c Config, output string) reply {
-	return reply{contains: "deployment sub list --query [?name=='" + c.deploymentName() + "-vault']", output: output}
+// vaultReply answers the database vault read with output or err.
+func vaultReply(c Config, output string, err error) reply {
+	return reply{contains: "resource show --ids " + c.databaseVaultID() + " --query id", output: output, err: err}
+}
+
+// azError mimics how ExecRunner reports an az failure with its stderr tail.
+func azError(code, message string) error {
+	return fmt.Errorf("az failed: exit status 3\nERROR: (%s) %s\nCode: %s\nMessage: %s", code, message, code, message)
+}
+
+func vaultAbsentReply(c Config) reply {
+	return vaultReply(c, "", azError("ResourceNotFound", "The Resource 'Microsoft.KeyVault/vaults/"+c.databaseVaultName()+"' under resource group '"+c.Azure.ResourceGroup+"' was not found."))
 }
 
 func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
-	const vault = `[{"operatorObjectId":{"type":"String","value":"%s"},"operatorPrincipalType":{"type":"String","value":"Group"}}]`
+	const operator, other = "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"
+	unreadable := azError("AuthorizationFailed", "The client does not have authorization to perform this action.")
+	vaultError := func(err error) func(Config) reply {
+		return func(c Config) reply { return vaultReply(c, "", err) }
+	}
 	for _, tc := range []struct {
-		name, vaults string
-		reject       bool
+		name     string
+		vault    func(Config) reply
+		officers *reply
+		reject   string
 	}{
 		// A failed first run granted the vault to another operator before AKS existed.
-		{name: "another operator", vaults: fmt.Sprintf(vault, "55555555-5555-4555-8555-555555555555"), reject: true},
-		{name: "same operator", vaults: fmt.Sprintf(vault, "44444444-4444-4444-8444-444444444444")},
-		{name: "no vault deployment", vaults: "[]"},
+		{name: "another operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `","` + other + `"]`},
+			reject: "aks.operator differs from the existing installation"},
+		{name: "same operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `"]`}},
+		// Only a missing vault is a first run; other read failures refuse.
+		{name: "no vault", vault: vaultAbsentReply},
+		{name: "unreadable vault", vault: vaultError(unreadable), reject: "check that you can read the vault and its role assignments"},
+		{name: "missing resource group", vault: vaultError(azError("ResourceGroupNotFound", "Resource group 'substrate-test' could not be found.")),
+			reject: "check that you can read the vault and its role assignments"},
+		{name: "unreadable assignments", officers: &reply{err: unreadable}, reject: "check that you can read the vault and its role assignments"},
+		// The vault deployment never granted the first operator, so a corrected one may proceed.
+		{name: "grant never landed", officers: &reply{output: "[]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := managedTestConfig(t, DatabaseFlexible)
@@ -625,20 +649,31 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var vault reply
+			if tc.officers != nil {
+				vault = vaultReply(c, `"`+c.databaseVaultID()+`"`, nil)
+			} else {
+				vault = tc.vault(c)
+			}
 			replies := append([]reply{accountReply(c), targetReply()}, databasePreflightReplies(c)...)
 			replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)},
-				reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, tc.vaults))
-			if !tc.reject {
+				reply{contains: "aks list", output: "[]"}, vault)
+			if tc.officers != nil {
+				officers := *tc.officers
+				officers.contains = "role assignment list --scope " + c.databaseVaultID() + " --role b86a8fe4-44ce-4948-aee5-eccb2c155cd7 --query [].principalId"
+				replies = append(replies, officers)
+			}
+			if tc.reject == "" {
 				replies = append(replies, reply{contains: "deployment sub create --name " + c.deploymentName() + "-vault", err: errors.New("vault reached")})
 			}
 			r := script(t, replies...)
 			err = (App{Config: c, Runner: r}).Provision(t.Context(), false)
-			if tc.reject {
-				if err == nil || !strings.Contains(err.Error(), "aks.operator differs from the existing installation") {
-					t.Fatalf("another operator was not refused before the vault grant: %v", err)
+			if tc.reject != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.reject) {
+					t.Fatalf("the vault grant was not refused: %v", err)
 				}
 			} else if err == nil || !strings.Contains(err.Error(), "vault reached") {
-				t.Fatalf("the vault was not reconciled for the same operator: %v", err)
+				t.Fatalf("the vault was not reconciled for the configured operator: %v", err)
 			}
 		})
 	}
