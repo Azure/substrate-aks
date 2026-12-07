@@ -134,7 +134,8 @@ func (a App) guardVaultOperator(ctx context.Context) error {
 	}
 	for _, principal := range principals {
 		if c.AKS.Operator == nil || !strings.EqualFold(principal, c.AKS.Operator.ObjectID) {
-			return errOperatorChanged
+			return fmt.Errorf("%w. Principal %s holds Key Vault Secrets Officer on database Key Vault %s; if that grant was added by hand, remove it and retry",
+				errOperatorChanged, principal, c.databaseVaultName())
 		}
 	}
 	return nil

@@ -628,7 +628,7 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 	}{
 		// A failed first run granted the vault to another operator before AKS existed.
 		{name: "another operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `","` + other + `"]`},
-			reject: "aks.operator differs from the existing installation"},
+			reject: "require a separately reviewed migration. Principal " + other + " holds Key Vault Secrets Officer"},
 		{name: "same operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `"]`}},
 		// Only a missing vault is a first run; other read failures refuse.
 		{name: "no vault", vault: vaultAbsentReply},
