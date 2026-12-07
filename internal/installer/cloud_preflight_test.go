@@ -38,7 +38,8 @@ func TestCloudPreflightStableBaselinePattern(t *testing.T) {
 		{"Standard_F16s_v6", true}, {"Standard_F16s_v7", true},
 		{"Standard_D64-32s_v6", true}, {"Standard_D4_v7", true},
 		{"Standard_D4s_v5", false}, {"Standard_D4ps_v6", false}, {"Standard_E4pds_v7", false},
-		{"Standard_L8s_v7", false}, {"Standard_D4s_v8", false}, {"standard_D4s_v6", false},
+		{"Standard_L8s_v7", false}, {"Standard_D4s_v8", false}, {"standard_d4s_v6", true},
+		{"STANDARD_D4PS_V6", false},
 		{"Standard_D4s_v6_extra", false}, {"Standard_Ds_v6", false},
 	} {
 		t.Run(tc.size, func(t *testing.T) {
@@ -65,10 +66,12 @@ func TestCloudPreflightMicroVMRestoreRisk(t *testing.T) {
 		{"E v7", "Standard_E8ds_v7", 2, false, false, false},
 		{"F v6", "Standard_F16s_v6", 2, false, false, false},
 		{"F v7", "Standard_F16s_v7", 2, false, false, false},
+		{"lowercase D v6", "standard_d4s_v6", 2, false, false, false},
 		{"older refused", "Standard_D4s_v5", 2, false, true, false},
 		{"larger older refused", "Standard_D4s_v5", 100, false, true, false},
 		{"arm refused", "Standard_D4ps_v6", 2, false, true, false},
 		{"other refused", "Standard_L8s_v7", 2, false, true, false},
+		{"uppercase arm refused", "STANDARD_D4PS_V6", 2, false, true, false},
 		{"older opted in", "Standard_D4s_v5", 2, true, false, true},
 		{"arm opted in", "Standard_D4ps_v6", 2, true, false, true},
 		{"stable opted in", "Standard_D4s_v6", 2, true, false, false},

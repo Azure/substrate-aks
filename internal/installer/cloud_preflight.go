@@ -19,7 +19,7 @@ type cloudPermissions struct {
 	NextLink string
 }
 
-var stableBaselineSKU = regexp.MustCompile(`^Standard_[DEF][0-9]+(-[0-9]+)?[a-oq-z]*_v[67]$`)
+var stableBaselineSKU = regexp.MustCompile(`(?i)^Standard_[DEF][0-9]+(-[0-9]+)?[a-oq-z]*_v[67]$`)
 
 // CPUGenerationRisk checks, from configuration alone, whether a multi-node
 // microVM pool can span CPU generations. It returns "" when there is no risk;
