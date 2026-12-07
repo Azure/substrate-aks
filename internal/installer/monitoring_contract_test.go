@@ -406,16 +406,16 @@ func TestManagedBicepVaultMonitoringRetry(t *testing.T) {
 const promtoolImage = "prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996"
 
 func TestMonitoringWorkerInventoryContract(t *testing.T) {
-	var query string
+	queries := map[string]string{}
 	for _, dashboard := range (App{Config: testConfig(t)}).monitoringDashboards(testInfrastructure()) {
 		for _, panel := range dashboard["panels"].([]object) {
-			if panel["title"] == "Workers by state" {
-				query = panel["targets"].([]object)[0]["expr"].(string)
+			if title := panel["title"].(string); title == "Workers by state" || title == "Worker readiness gap" {
+				queries[title] = panel["targets"].([]object)[0]["expr"].(string)
 			}
 		}
 	}
-	if query == "" {
-		t.Fatal("workers panel is missing")
+	if len(queries) != 2 {
+		t.Fatalf("worker inventory panels are missing: %v", queries)
 	}
 	// Every ate-api-server replica reports the full inventory, with its own
 	// process labels; a rollout briefly adds a third reporter.
@@ -441,7 +441,29 @@ func TestMonitoringWorkerInventoryContract(t *testing.T) {
             value: 4
           - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool",ate_worker_state="at_capacity"}'
             value: 2
-`, series.String(), query)
+`, series.String(), queries["Workers by state"])
+	// Each ate-controller process reports desired and ready counts for every
+	// pool; after a rollout the old process's series persist alongside the new.
+	var gap strings.Builder
+	for _, pod := range []string{"ate-controller-old", "ate-controller-new"} {
+		for _, point := range []struct {
+			metric  string
+			workers int
+		}{{"ate_workerpool_desired_workers", 4}, {"ate_workerpool_ready_workers", 3}} {
+			fmt.Fprintf(&gap, "      - series: '%s{service_name=\"atecontroller\",service_instance_id=%q,pod=%q,"+
+				"ate_workerpool_namespace=\"team\",ate_workerpool_name=\"pool\"}'\n"+
+				"        values: '%dx5'\n", point.metric, pod+"-id", pod, point.workers)
+		}
+	}
+	test += fmt.Sprintf(`  - interval: 1m
+    input_series:
+%s    promql_expr_test:
+      - expr: %q
+        eval_time: 2m
+        exp_samples:
+          - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool"}'
+            value: 1
+`, gap.String(), queries["Worker readiness gap"])
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "workers.yaml"), []byte(test), 0644); err != nil {
 		t.Fatal(err)
@@ -449,6 +471,6 @@ func TestMonitoringWorkerInventoryContract(t *testing.T) {
 	output, err := exec.CommandContext(t.Context(), "docker", "run", "--rm", "--network=none", "--entrypoint=promtool",
 		"-v", dir+":/work:ro", promtoolImage, "test", "rules", "/work/workers.yaml").CombinedOutput()
 	if err != nil {
-		t.Fatalf("workers panel does not count each worker once across api-server replicas: %v\n%s", err, output)
+		t.Fatalf("worker panels do not count each worker once across overlapping reporters: %v\n%s", err, output)
 	}
 }
