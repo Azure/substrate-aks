@@ -66,7 +66,7 @@ func (i *setupClusterNameInput) View() string {
 	// Before typing this is guidance, not an error; color follows validity.
 	feedback, style := "✓ Valid cluster name.", lipgloss.NewStyle().Foreground(lipgloss.Color(setupOK))
 	if name == "" {
-		feedback, style = "Enter a cluster name.", lipgloss.NewStyle().Foreground(lipgloss.Color(setupMuted))
+		feedback, style = "Enter a cluster name of 3-40 characters. Long names can exceed Azure's node resource group name limit in some regions; this is checked once the region is known.", lipgloss.NewStyle().Foreground(lipgloss.Color(setupMuted))
 	} else if err := installer.ValidateInstallationName(name); err != nil {
 		feedback, style = "✗ Invalid name: "+err.Error(), lipgloss.NewStyle().Foreground(lipgloss.Color(setupFail))
 	}

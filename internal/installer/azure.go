@@ -204,6 +204,9 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 	if err := a.Config.Validate(); err != nil {
 		return err
 	}
+	if err := a.Config.validateNodeResourceGroupName(); err != nil {
+		return err
+	}
 	if !registryOnly {
 		risk, refused := a.Config.AKS.WorkerPool.CPUGenerationRisk()
 		if refused && !whatIf {
