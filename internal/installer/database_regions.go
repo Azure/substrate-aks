@@ -101,14 +101,13 @@ func AvailableDatabaseRegions(ctx context.Context, runner Runner, subscription s
 }
 
 type databaseCapability struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Reason     string `json:"reason"`
-	Restricted bool   `json:"restricted"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Reason string `json:"reason"`
 }
 
 func (c databaseCapability) available() bool {
-	return !c.Restricted && c.Reason == "" &&
+	return c.Reason == "" &&
 		(c.Status == "" || strings.EqualFold(c.Status, "Available") || strings.EqualFold(c.Status, "Enabled"))
 }
 

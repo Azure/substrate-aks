@@ -16,6 +16,13 @@ bin/substrate-aks init
 creating Azure resources. It never overwrites an existing installation. You can
 also create one through [guided setup](operations.md#guided-installation).
 
+Names are 3-40 lowercase letters, digits or hyphens, starting with a letter and
+ending with a letter or digit. The name is used for both the resource group and
+the cluster, and AKS names its node resource group
+`MC_<resourceGroup>_<clusterName>_<location>`, which Azure limits to 80
+characters. Long names can therefore exceed the limit in some regions; this is
+checked once the region is known, before anything is created.
+
 | Setting | Default |
 | --- | --- |
 | Subscription | Active Azure CLI subscription |
