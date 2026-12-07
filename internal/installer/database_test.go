@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -582,7 +583,7 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 				replies := append([]reply{accountReply(c), targetReply()}, preflight...)
 				replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)})
 				if !tc.reject {
-					replies = append(replies, reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, "[]"))
+					replies = append(replies, reply{contains: "aks list", output: "[]"}, vaultAbsentReply(c))
 					replies = append(replies, reply{contains: "deployment sub what-if", output: `{"status":"Succeeded","changes":[]}`})
 				}
 				r := script(t, replies...)
@@ -599,18 +600,29 @@ func TestManagedProvisionEnforcesDatabaseImmutability(t *testing.T) {
 	}
 }
 
-// vaultOperatorReply answers the database vault existence check.
-func vaultOperatorReply(c Config, output string) reply {
-	return reply{contains: "resource list --resource-group " + c.Azure.ResourceGroup +
-		" --resource-type Microsoft.KeyVault/vaults --name " + c.databaseVaultName() + " --query [].id", output: output}
+// vaultReply answers the database vault read with output or err.
+func vaultReply(c Config, output string, err error) reply {
+	return reply{contains: "resource show --ids " + c.databaseVaultID() + " --query id", output: output, err: err}
+}
+
+// azError mimics how ExecRunner reports an az failure with its stderr tail.
+func azError(code, message string) error {
+	return fmt.Errorf("az failed: exit status 3\nERROR: (%s) %s\nCode: %s\nMessage: %s", code, message, code, message)
+}
+
+func vaultAbsentReply(c Config) reply {
+	return vaultReply(c, "", azError("ResourceNotFound", "The Resource 'Microsoft.KeyVault/vaults/"+c.databaseVaultName()+"' under resource group '"+c.Azure.ResourceGroup+"' was not found."))
 }
 
 func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 	const operator, other = "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"
-	unreadable := errors.New("authorization failed")
+	unreadable := azError("AuthorizationFailed", "The client does not have authorization to perform this action.")
+	vaultError := func(err error) func(Config) reply {
+		return func(c Config) reply { return vaultReply(c, "", err) }
+	}
 	for _, tc := range []struct {
 		name     string
-		vault    reply
+		vault    func(Config) reply
 		officers *reply
 		reject   string
 	}{
@@ -618,8 +630,11 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 		{name: "another operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `","` + other + `"]`},
 			reject: "aks.operator differs from the existing installation"},
 		{name: "same operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `"]`}},
-		{name: "no vault", vault: reply{output: "[]"}},
-		{name: "unreadable vault", vault: reply{err: unreadable}, reject: "check that you can read the vault and its role assignments"},
+		// Only a missing vault is a first run; other read failures refuse.
+		{name: "no vault", vault: vaultAbsentReply},
+		{name: "unreadable vault", vault: vaultError(unreadable), reject: "check that you can read the vault and its role assignments"},
+		{name: "missing resource group", vault: vaultError(azError("ResourceGroupNotFound", "Resource group 'substrate-test' could not be found.")),
+			reject: "check that you can read the vault and its role assignments"},
 		{name: "unreadable assignments", officers: &reply{err: unreadable}, reject: "check that you can read the vault and its role assignments"},
 		// The vault deployment never granted the first operator, so a corrected one may proceed.
 		{name: "grant never landed", officers: &reply{output: "[]"}},
@@ -634,10 +649,11 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			vault := vaultOperatorReply(c, tc.vault.output)
-			vault.err = tc.vault.err
+			var vault reply
 			if tc.officers != nil {
-				vault.output = `["` + c.databaseVaultID() + `"]`
+				vault = vaultReply(c, `"`+c.databaseVaultID()+`"`, nil)
+			} else {
+				vault = tc.vault(c)
 			}
 			replies := append([]reply{accountReply(c), targetReply()}, databasePreflightReplies(c)...)
 			replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)},

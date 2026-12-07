@@ -109,17 +109,17 @@ func (a App) guardVaultOperator(ctx context.Context) error {
 	c := a.Config
 	unverified := fmt.Sprintf("cannot verify the operator of database Key Vault %s; check that you can read the vault and its role assignments in resource group %s, then retry",
 		c.databaseVaultName(), c.Azure.ResourceGroup)
-	data, err := a.az(ctx, "resource", "list", "--resource-group", c.Azure.ResourceGroup,
-		"--resource-type", "Microsoft.KeyVault/vaults", "--name", c.databaseVaultName(), "--query", "[].id")
+	// Read the vault directly: the resource list index can lag a vault created moments ago.
+	data, err := a.az(ctx, "resource", "show", "--ids", c.databaseVaultID(), "--query", "id")
 	if err != nil {
+		if resourceNotFound(err) {
+			return nil
+		}
 		return fmt.Errorf("%s: %w", unverified, err)
 	}
-	var vaults []string
-	if err := json.Unmarshal(data, &vaults); err != nil || vaults == nil {
-		return errors.New(unverified + ": invalid vault listing")
-	}
-	if len(vaults) == 0 {
-		return nil
+	var vault string
+	if err := json.Unmarshal(data, &vault); err != nil || vault == "" {
+		return errors.New(unverified + ": invalid vault response")
 	}
 	data, err = a.az(ctx, "role", "assignment", "list", "--scope", c.databaseVaultID(),
 		"--role", keyVaultSecretsOfficerRole, "--query", "[].principalId")
@@ -136,6 +136,17 @@ func (a App) guardVaultOperator(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// resourceNotFound reports whether az failed only because the resource doesn't
+// exist, not because its resource group is missing or it couldn't be read.
+func resourceNotFound(err error) bool {
+	for _, line := range strings.Split(err.Error(), "\n") {
+		if strings.TrimSpace(line) == "Code: ResourceNotFound" || strings.HasPrefix(line, "ERROR: (ResourceNotFound)") {
+			return true
+		}
+	}
+	return false
 }
 
 func (a App) checkDeployedOperator(source string, parameters map[string]struct{ Value json.RawMessage }) error {

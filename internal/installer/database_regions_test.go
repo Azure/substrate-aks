@@ -226,7 +226,7 @@ func TestManagedProvisionRetriesRestrictedExistingDatabase(t *testing.T) {
 					{contains: "group show", output: string(group)}, {contains: "deployment sub list", output: string(outputs)},
 					{contains: "resource show --ids " + db.ResourceID, output: string(resource)}}
 				replies = append(replies, reply{contains: "group exists", output: "true"}, reply{contains: "group show", output: string(group)},
-					reply{contains: "aks list", output: "[]"}, vaultOperatorReply(c, "[]"))
+					reply{contains: "aks list", output: "[]"}, vaultAbsentReply(c))
 				action := "create"
 				if whatIf {
 					action = "what-if"
