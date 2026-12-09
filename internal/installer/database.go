@@ -172,16 +172,18 @@ func (a App) waitDatabaseVaultAccess(ctx context.Context, interval, timeout time
 	}
 }
 
-// vaultAccessError names the missing grant when access was still denied at the
-// deadline: only aks.operator is granted the vault.
+// vaultAccessError points to aks.operator when access was still denied at the
+// deadline. It suggests no other grant: guardVaultOperator refuses any other
+// holder of the vault role.
 func (a App) vaultAccessError(deadline, last error, forbidden bool) error {
 	err := fmt.Errorf("waiting for database Key Vault access: %w", errors.Join(deadline, last))
 	if !forbidden {
 		return err
 	}
 	operator := a.Config.AKS.Operator
-	return fmt.Errorf("the signed-in Azure identity needs Key Vault Secrets Officer on vault %s, which this installation grants only to aks.operator %s (%s); "+
-		"sign in as that identity, or as a member if it is a group: %w", a.Config.databaseVaultName(), operator.ObjectID, operator.PrincipalType, err)
+	return fmt.Errorf("the signed-in Azure identity cannot use database vault %s; only aks.operator %s (%s) holds Key Vault Secrets Officer on it. "+
+		"Sign in as that identity, or as a member if it is a group. Do not grant the role to another identity: until AKS exists, plan and provision refuse a vault with any other holder: %w",
+		a.Config.databaseVaultName(), operator.ObjectID, operator.PrincipalType, err)
 }
 
 func newDatabaseSecrets(c Config) (databaseSecrets, error) {

@@ -370,9 +370,10 @@ PostgreSQL and reconciles the API Secret and rollout hash itself. `status`
 reports the managed endpoint and AKS egress address alongside workload status.
 Keep the saved installation and its ID for retries. Provisioning reuses
 the credentials in the installer-owned Key Vault rather than rotating them.
-The installation directory contains no database passwords. Run as the
-AKS operator or grant the
-installer equivalent vault access. Provisioning waits up to three minutes for
+The installation directory contains no database passwords. Run as
+`aks.operator`, or as a member if it is a group; don't grant vault access to
+another identity, because until AKS exists `plan` and `provision` refuse a vault
+where any other principal holds Secrets Officer. Provisioning waits up to three minutes for
 recognized vault RBAC/DNS propagation failures instead of aborting on the first
 probe, including Linux and macOS DNS error wording. Metadata-only probes retain
 access diagnostics and never read passwords.

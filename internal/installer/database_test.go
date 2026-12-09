@@ -376,8 +376,10 @@ func TestDatabaseVaultAccessWaitIsBounded(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, pending) {
 		t.Fatalf("wait did not preserve the deadline and underlying access error: %v", err)
 	}
-	// Denied access names the missing grant and who holds it.
-	for _, want := range []string{"Key Vault Secrets Officer", c.databaseVaultName(), c.AKS.Operator.ObjectID} {
+	// Denied access names who holds the grant, and warns that granting another
+	// identity would make guardVaultOperator refuse the installation.
+	for _, want := range []string{"Key Vault Secrets Officer", c.databaseVaultName(), c.AKS.Operator.ObjectID,
+		"plan and provision refuse"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("access error does not mention %q: %v", want, err)
 		}
@@ -629,6 +631,7 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 		// A failed first run granted the vault to another operator before AKS existed.
 		{name: "another operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `","` + other + `"]`},
 			reject: "require a separately reviewed migration. Principal " + other + " holds Key Vault Secrets Officer"},
+		// The documented recovery after a vault-only run: retry as aks.operator, with no added grant.
 		{name: "same operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `"]`}},
 		// Only a missing vault is a first run; other read failures refuse.
 		{name: "no vault", vault: vaultAbsentReply},
