@@ -83,6 +83,10 @@ placeholders are not valid deployment values.
       "objectId": "YOUR_OPERATOR_ENTRA_OBJECT_UUID",
       "principalType": "User"
     },
+    "systemPool": {
+      "vmSize": "Standard_D4s_v6",
+      "count": 1
+    },
     "workerPool": {
       "vmSize": "Standard_D4s_v6",
       "count": 1,
@@ -133,11 +137,27 @@ the incomplete deletion before retrying.
 If the resource group is deleted outside the installer, reset references to
 deleted images before reusing the installation. See [retry and teardown](operations.md#retry-and-teardown).
 
-## MicroVM worker pool
+## Node pools
 
-Sandboxes run on a dedicated, tainted `microvm` node pool. The system pool is
-always one `Standard_D4s_v6` node; [#23](https://github.com/Azure/substrate-aks/issues/23) tracks making it configurable. Set the worker pool in `installation.json`
-before running `plan` and `provision`:
+Set the system pool in `installation.json` before running `plan` and `provision`.
+It must have enough capacity for the control plane's resource requests, including
+API server and router replicas.
+
+| Field | Default | Limits |
+| --- | --- | --- |
+| `aks.systemPool.vmSize` | `Standard_D4s_v6` | An explicit Linux/amd64 (x86-64) `Standard_*` Azure VM size available in the region with at least 4 vCPUs and 4 GB of memory, other than B-series, which AKS does not support for system pools; regional availability alone does not establish compatibility |
+| `aks.systemPool.count` | `1` | 1-154 nodes |
+
+`plan` and `provision` refuse to change the system pool's VM size on an existing
+installation; destroy it and create a new one instead. The count can change in
+place. Direct Bicep deployments can set `systemVmSize` and `systemCount`.
+Reducing the count drains removed nodes and can briefly restart single-replica
+control-plane pods, interrupting service.
+
+### MicroVM worker pool
+
+Sandboxes run on a dedicated, tainted `microvm` node pool. Set the worker pool in
+`installation.json` before running `plan` and `provision`:
 
 | Field | Default | Limits |
 | --- | --- | --- |
@@ -152,9 +172,18 @@ AKS fixes `osDiskType`, `osDiskSizeGB` and `maxPods` when it creates the pool.
 `plan` and `provision` refuse to change them on an existing installation;
 destroy it and create a new one instead.
 
-The 100-node limit keeps the cluster within its overlay pod address range
-(`10.244.0.0/16`, one `/24` per node, so 256 nodes in total) with room for
-upgrade surge nodes. AKS itself allows up to 1,000 nodes per pool.
+The installer and direct `main.bicep` deployments limit the system pool to
+154 nodes and the worker pool to 100. Their sum is therefore at most 254.
+The overlay pod address range (`10.244.0.0/16`, one `/24` per node) fits
+256 nodes total, leaving one upgrade surge node for each pool. Upgrades,
+including the automatic node-image upgrades, add one surge node per pool, so
+they replace one node at a time and take longer on large pools; this keeps
+upgrades within the pod address range that the count limits assume. The
+template sets `maxSurge: '1'` on both pools for new installations, re-provisioned
+installations and direct `main.bicep` deployments. Re-provisioning reapplies it,
+replacing surge settings changed outside the installer; until then, reserve
+enough additional addresses for such changes. AKS itself allows up to 1,000
+nodes per pool.
 
 ### Snapshot disk performance
 
@@ -198,11 +227,22 @@ The system pool keeps the AKS default.
 ### Quota and CPU compatibility
 
 Preflight checks that the size is offered in the region and that regional and
-VM-family vCPU quota covers both pools; request more quota before provisioning
-a large pool. For more than one worker, preflight and `provision` refuse sizes
-outside the x86 D, E or F `_v6`/`_v7` stable baseline unless
-`aks.workerPool.allowMixedCpuGenerations` is `true`; `plan` only warns. Azure's
-size-series pages list the processor for each series; for example,
+VM-family vCPU quota covers both pools. Upgrades need quota for one extra node
+of each pool's size, so preflight also counts one surge node per pool; request
+more quota before provisioning a large pool.
+
+AKS requires system pool nodes with at least 4 vCPUs and 4 GB of memory.
+Preflight refuses a smaller `aks.systemPool.vmSize`, and refuses it when the
+catalog entry lists no memory.
+
+Both pools need x64 sizes. Preflight refuses a size whose regional SKU catalog
+entry lists another CPU architecture, and refuses it when the entry lists no
+architecture. Arm64 nodes are not supported. Regional availability and an x64
+architecture alone do not establish compatibility. For more than one worker,
+preflight and `provision` refuse sizes outside the x86 D, E or F `_v6`/`_v7`
+stable baseline unless `aks.workerPool.allowMixedCpuGenerations` is `true`;
+`plan` only warns. Azure's size-series pages list the processor for each
+series; for example,
 [Dsv6](https://learn.microsoft.com/azure/virtual-machines/sizes/general-purpose/dsv6-series)
 runs on Intel Xeon Platinum 8573C (Emerald Rapids). The opt-in warns rather
 than preventing TSC-related snapshot restore failures. One node can also be
@@ -211,6 +251,11 @@ affected if replacement brings a different CPU generation; see
 This guard is for Substrate's own microVM runtime; AKS's managed Kata VM
 isolation v2 runtime for pod sandboxing, which substrate-aks doesn't use,
 [supports a narrower list of `_v6` families](https://learn.microsoft.com/azure/aks/agent-sandbox-cluster-extension?pivots=sandbox-kata).
+
+The availability, quota, system pool minimum and architecture checks run only
+when a pool grows: on a new installation, or when a pool's count increases or
+its size changes. A retry or `doctor NAME --azure` run that adds no nodes skips
+them.
 
 ## Azure identity and permissions
 
@@ -297,9 +342,10 @@ access uses separate identities and does not depend on this optional grant.
 Region names are checked against the subscription's region list. Before
 provisioning the registry, setup also checks the AKS version, VM size
 availability, regional and VM-family CPU quota, and the deployment and
-role-assignment permissions it can discover. On retries, only the additional CPU
-is counted against quota. Run `doctor NAME --azure` for the same
-read-only checks.
+role-assignment permissions it can discover. On retries, quota is checked only
+when a pool grows; it then counts the additional CPU plus one surge node for every
+pool, including unchanged ones. Run `doctor NAME --azure` for the same read-only
+checks.
 
 These checks are a snapshot, not a reservation or a complete authorization proof.
 Capacity, conditional roles, deny policies, provider validation, and KVM

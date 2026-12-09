@@ -21,7 +21,7 @@ test-repeat:
 	go test -count=$(TEST_COUNT) ./...
 
 test-contract:
-	go test -race -tags=integration -timeout 20m ./internal/installer -run '^TestPinned(Upstream|UpstreamFlags|TransferPlaceholder|ReleaseInventory|MicroVMAssets|ImagePublisher|ImageCheck|PodmanPublisher)Contract$$' -count=1
+	go test -race -tags=integration -timeout 20m ./internal/installer -run '^Test(Pinned(Upstream|UpstreamFlags|TransferPlaceholder|ReleaseInventory|MicroVMAssets|ImagePublisher|ImageCheck|PodmanPublisher)|BicepUpgradeSurge)Contract$$' -count=1
 
 verify:
 	test -z "$$(gofmt -l cmd internal infra deploy)"

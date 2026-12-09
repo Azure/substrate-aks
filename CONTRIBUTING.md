@@ -27,7 +27,8 @@ make bicep
 | `make test` | Unit tests and contracts |
 | `make bicep` | Compile the infrastructure template |
 
-Contract tests need Git, Go, `kubectl`, and network access to the Substrate and
+Contract tests need Git, Go, `kubectl`, the Azure CLI with Bicep
+(`az bicep install`), and network access to the Substrate and
 plugin sources, module downloads, `ghcr.io`, and the microVM asset releases on
 GitHub. Missing prerequisites fail the tests rather than skipping them.
 No check above provisions Azure resources. The

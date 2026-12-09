@@ -61,7 +61,11 @@ func (a App) warn(message string) {
 }
 
 func (a App) az(ctx context.Context, args ...string) ([]byte, error) {
-	return a.Runner.Run(ctx, Command{Args: append([]string{"az"}, append(args, "--subscription", a.Config.Azure.SubscriptionID, "--only-show-errors", "--output", "json")...)})
+	return a.Runner.Run(ctx, a.azCommand(args...))
+}
+
+func (a App) azCommand(args ...string) Command {
+	return Command{Args: append([]string{"az"}, append(args, "--subscription", a.Config.Azure.SubscriptionID, "--only-show-errors", "--output", "json")...)}
 }
 
 func (a App) account(ctx context.Context) error {
@@ -218,6 +222,9 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 		if err := a.guardWorkerPool(cluster); err != nil {
 			return err
 		}
+		if err := a.guardSystemPool(cluster); err != nil {
+			return err
+		}
 	}
 	a.progress("Preparing Azure infrastructure templates")
 	if err := os.MkdirAll(a.Config.workspace(), 0700); err != nil {
@@ -253,6 +260,12 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 		"registryOnly":                registryOnly,
 	} {
 		params[key] = map[string]any{"value": value}
+	}
+	if !strings.EqualFold(c.AKS.SystemPool.VMSize, DefaultSystemVMSize) {
+		params["systemVmSize"] = map[string]any{"value": c.AKS.SystemPool.VMSize}
+	}
+	if c.AKS.SystemPool.Count != 1 {
+		params["systemCount"] = map[string]any{"value": c.AKS.SystemPool.Count}
 	}
 	if operator := c.AKS.Operator; operator != nil {
 		params["operatorObjectId"] = map[string]any{"value": operator.ObjectID}
