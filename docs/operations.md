@@ -364,7 +364,8 @@ The application, not the bootstrap Job, runs its migrations under the separate
 owner login.
 
 Upstream receives explicit owner/runtime DSNs through its existing secret
-environment contract on full install and component redeploy. It skips bundled
+environment contract when installing or redeploying `ate-system` or `apiserver`;
+`atelet` redeploys and the demo read no database credentials. It skips bundled
 PostgreSQL and reconciles the API Secret and rollout hash itself. `status`
 reports the managed endpoint and AKS egress address alongside workload status.
 Keep the saved installation and its ID for retries. Provisioning reuses

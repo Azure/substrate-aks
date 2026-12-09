@@ -288,21 +288,17 @@ func databaseDSN(db *DatabaseInfrastructure, login, password string) string {
 	return u.String()
 }
 
-func (a App) databaseEnvironment(ctx context.Context) ([]string, error) {
+func (a App) databaseEnvironment(ctx context.Context, db *DatabaseInfrastructure) ([]string, error) {
 	if !a.Config.ManagedDatabase() {
 		return nil, nil
-	}
-	i, err := a.infrastructure(ctx)
-	if err != nil {
-		return nil, err
 	}
 	s, err := a.databaseCredentials(ctx, false)
 	if err != nil {
 		return nil, err
 	}
 	return []string{
-		"ATE_API_POSTGRES_READ_WRITE_CONNECTION_STRING=" + databaseDSN(i.Database, "substrate_readwrite_user", s.ReadWrite),
-		"ATE_API_POSTGRES_OWNER_CONNECTION_STRING=" + databaseDSN(i.Database, "substrate_owner_user", s.Owner),
+		"ATE_API_POSTGRES_READ_WRITE_CONNECTION_STRING=" + databaseDSN(db, "substrate_readwrite_user", s.ReadWrite),
+		"ATE_API_POSTGRES_OWNER_CONNECTION_STRING=" + databaseDSN(db, "substrate_owner_user", s.Owner),
 		"ATE_API_POSTGRES_READ_WRITE_ROLE=substrate_readwrite",
 		"ATE_API_POSTGRES_OWNER_ROLE=substrate_owner",
 		"ATE_API_POSTGRES_SCHEMA=substrate",

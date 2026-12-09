@@ -171,14 +171,13 @@ const (
 	transferPlaceholderAccount = "unused"
 )
 
-func (a App) upstream(ctx context.Context, root string, args ...string) error {
+// upstream runs ate-setup. databaseEnv carries the managed database settings
+// for the components that use them; callers resolve it themselves so the others
+// need no Key Vault access.
+func (a App) upstream(ctx context.Context, root string, databaseEnv []string, args ...string) error {
 	c := a.Config
 	env := []string{
 		"NO_DEV_ENV=1", "KUBECONFIG=" + a.kubeconfig(), "VERSION=" + c.Substrate.Images.Tag,
-	}
-	databaseEnv, err := a.databaseEnvironment(ctx)
-	if err != nil {
-		return err
 	}
 	env = append(env, databaseEnv...)
 	host, _, _ := strings.Cut(c.Substrate.Images.Repository, "/")
@@ -224,7 +223,7 @@ func (a App) upstream(ctx context.Context, root string, args ...string) error {
 	a.progress("Deploying %s and waiting for workloads to become ready (up to 10 minutes per rollout)", strings.Join(args[1:], " "))
 	// The callers pass fixed component names, so they are safe to record.
 	stop := a.step(ctx, "rollout."+strings.Join(args[1:], "."))
-	_, err = a.Runner.Run(ctx, Command{
+	_, err := a.Runner.Run(ctx, Command{
 		Dir: root, Args: command, Env: env, Redact: databaseRedactions(databaseEnv),
 	})
 	stop(err)
