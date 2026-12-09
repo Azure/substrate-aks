@@ -15,6 +15,9 @@ Sleep 1.2s
 Enter
 Sleep 1s
 Enter
+Wait+Screen@20s /PostgreSQL backend/
+Sleep 1.2s
+Enter
 Wait+Screen@20s /billable installation/
 Sleep 1.2s
 Down 6
