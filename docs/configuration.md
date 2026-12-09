@@ -342,8 +342,11 @@ generating replacement passwords. Do not edit the vault's `database-credentials`
 secret to rotate passwords; database changes and application rollouts must be
 coordinated, and automatic rotation is not implemented.
 
-**Resource-group teardown deletes the managed database and its retained service
-backups.** This installer provides no restore workflow or automatic recovery.
+**Resource-group teardown deletes the managed server, but Azure may keep its
+backup for up to five days after deletion**
+([restore a deleted server](https://learn.microsoft.com/azure/postgresql/backup-restore/how-to-restore-deleted-server)).
+The installer neither deletes that backup nor offers a restore, and provides no
+other recovery workflow.
 The database, even in a different region from AKS, and its vault are in the
 installation's resource group, so `destroy` deletes them before removing the
 local installation. If group deletion fails, `destroy` reports the
