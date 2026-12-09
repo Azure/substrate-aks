@@ -376,8 +376,10 @@ func TestDatabaseVaultAccessWaitIsBounded(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, pending) {
 		t.Fatalf("wait did not preserve the deadline and underlying access error: %v", err)
 	}
-	// Denied access names the missing grant and who holds it.
-	for _, want := range []string{"Key Vault Secrets Officer", c.databaseVaultName(), c.AKS.Operator.ObjectID} {
+	// Denied access names who holds the grant, and warns that granting another
+	// identity would make guardVaultOperator refuse the installation.
+	for _, want := range []string{"Key Vault Secrets Officer", c.databaseVaultName(), c.AKS.Operator.ObjectID,
+		"plan and provision refuse"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("access error does not mention %q: %v", want, err)
 		}
@@ -629,6 +631,7 @@ func TestManagedProvisionBindsTheVaultOperatorBeforeAKS(t *testing.T) {
 		// A failed first run granted the vault to another operator before AKS existed.
 		{name: "another operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `","` + other + `"]`},
 			reject: "require a separately reviewed migration. Principal " + other + " holds Key Vault Secrets Officer"},
+		// The documented recovery after a vault-only run: retry as aks.operator, with no added grant.
 		{name: "same operator", officers: &reply{output: `["` + strings.ToUpper(operator) + `"]`}},
 		// Only a missing vault is a first run; other read failures refuse.
 		{name: "no vault", vault: vaultAbsentReply},
@@ -712,16 +715,12 @@ func TestManagedUpstreamUsesExplicitSecretEnvironment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			i := testInfrastructure()
-			i.Database = db
-			outputs, err := json.Marshal(i)
+			env, err := a.databaseEnvironment(t.Context(), db)
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.replies = append(r.replies, reply{contains: "group exists", output: "true"}, ownerReply(c),
-				reply{contains: "deployment sub list", output: string(outputs)},
-				reply{contains: "go run ./cmd/ate-setup deploy " + component})
-			if err := a.upstream(t.Context(), t.TempDir(), "deploy", component); err != nil {
+			r.replies = append(r.replies, reply{contains: "go run ./cmd/ate-setup deploy " + component})
+			if err := a.upstream(t.Context(), t.TempDir(), env, "deploy", component); err != nil {
 				t.Fatal(err)
 			}
 			cmd := r.calls[len(r.calls)-1]
@@ -770,6 +769,119 @@ func TestManagedUpstreamUsesExplicitSecretEnvironment(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noVaultRunner fails on any Key Vault command.
+type noVaultRunner struct {
+	t *testing.T
+	Runner
+}
+
+func (r noVaultRunner) Run(ctx context.Context, c Command) ([]byte, error) {
+	if len(c.Args) > 1 && c.Args[0] == "az" && c.Args[1] == "keyvault" {
+		r.t.Fatalf("Key Vault command without a database consumer: %v", c.Args)
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+func TestOnlyDatabaseConsumersReadCredentials(t *testing.T) {
+	sandbox := []byte("sandbox")
+	for _, component := range []string{"atelet", "ate-system", "apiserver"} {
+		t.Run("install "+component, func(t *testing.T) {
+			c, db := managedTestConfig(t, DatabaseFlexible)
+			i := testInfrastructure()
+			i.Database = db
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "pkg/postgressetup"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "pkg/postgressetup/setup.sql"), []byte("SELECT 1;"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var bootstrap []reply
+			if component != "atelet" {
+				bootstrap = []reply{{contains: "apply -f -"}, {contains: "delete job/"}, {contains: "create -f -"},
+					{contains: "apply -f -"}, {contains: "get job substrate-aks-postgres-bootstrap",
+						output: `{"status":{"conditions":[{"type":"Complete","status":"True"}]}}`}, {contains: "delete job/"}}
+			}
+			vault := databaseTestRunner(t, c, true, append(bootstrap, reply{contains: "apply -f -"},
+				reply{contains: "go run ./cmd/ate-setup deploy " + component}, reply{contains: "apply -f -"},
+				reply{contains: "apply -f -"})...)
+			var r Runner = vault
+			if component == "atelet" {
+				r = noVaultRunner{t, vault}
+			}
+			if err := (App{Config: c, Runner: r}).deploy(t.Context(), root, "fp", component, i, sandbox); err != nil {
+				t.Fatal(err)
+			}
+			checkpoint, deploy := -1, -1
+			for n, call := range vault.calls {
+				if checkpoint < 0 && bytes.Contains(call.Input, []byte(`"installing:`+component+`"`)) {
+					checkpoint = n
+				}
+				if strings.Contains(strings.Join(call.Args, " "), "ate-setup deploy") {
+					deploy = n
+				}
+				if call.Args[0] == "az" && call.Args[1] == "keyvault" && checkpoint >= 0 {
+					t.Fatal("Key Vault is read after the install checkpoint, so its failure blocks demo and client")
+				}
+			}
+			if checkpoint < 0 || deploy < 0 {
+				t.Fatal("install did not checkpoint and deploy")
+			}
+			got := strings.Contains(strings.Join(vault.calls[deploy].Env, "\n"), "ATE_API_POSTGRES_OWNER_CONNECTION_STRING=")
+			if got != (component != "atelet") {
+				t.Fatalf("%s received database settings: %t", component, got)
+			}
+		})
+	}
+	t.Run("demo", func(t *testing.T) {
+		c, db := managedTestConfig(t, DatabaseFlexible)
+		i := testInfrastructure()
+		i.Database = db
+		outputs, err := json.Marshal(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp := fingerprint(c, i)
+		// A cached managed checkout lets demo skip fetching source.
+		root := filepath.Join(c.workspace(), "source-"+fp+"-v2")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		p := prepared{Fingerprint: fp, Files: map[string]string{}}
+		for _, name := range []string{"atelet.yaml", "api.yaml", "postgres.yaml", "otel.yaml", "base.yaml", "demo.yaml"} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+				t.Fatal(err)
+			}
+			p.Files[name] = checksum([]byte(name))
+		}
+		marker, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, ".substrate-aks-prepared.json"), marker, 0600); err != nil {
+			t.Fatal(err)
+		}
+		record := `{"data":{"installationId":"` + c.Installation.ID + `","fingerprint":"` + fp + `","phase":"deployed"}}`
+		s := script(t, reply{contains: "group exists", output: "true"}, ownerReply(c),
+			reply{contains: "deployment sub list", output: string(outputs)}, reply{contains: "aks get-credentials"},
+			reply{contains: "kubelogin convert-kubeconfig", effect: func(cmd Command) {
+				if err := os.WriteFile(cmd.Args[len(cmd.Args)-1], entraKubeconfigFixture(c.AKS.ClusterName), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			reply{contains: "get namespace ate-system", output: "{}"}, reply{contains: "get configmap substrate-aks-install", output: record},
+			reply{contains: "git rev-parse HEAD", output: c.Substrate.Source.Commit}, reply{contains: "git diff --name-only HEAD"},
+			reply{contains: "git ls-files --others -z --", output: ".substrate-aks-prepared.json\x00"},
+			reply{contains: "go run ./cmd/ate-setup deploy demo counter-microvm"})
+		if err := (App{Config: c, Runner: noVaultRunner{t, s}}).Demo(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(s.calls[len(s.calls)-1].Env, "\n"), "ATE_API_POSTGRES") {
+			t.Fatal("demo received database settings")
+		}
+	})
 }
 
 func TestDatabaseBootstrapFailureCleansSecretsAndDoesNotSucceed(t *testing.T) {

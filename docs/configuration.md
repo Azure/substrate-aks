@@ -303,7 +303,7 @@ in `westus3`; advertised regions and SKUs were not all deployable. Register
 
 **Acceptance:** fresh Flexible Server installations passed managed bootstrap,
 verified TLS, same-config reprovisioning and durable counter continuity.
-See [operations](operations.md#live-acceptance-and-limitations).
+See [operations](operations.md#managed-postgresql).
 
 Managed modes provision the database in the installation's owned resource group,
 plus an AKS cluster identity and a static Standard egress public IP. Database
@@ -340,9 +340,12 @@ exposes the application's database credentials, but the vault also holds the
 PostgreSQL admin password, which cluster admin alone doesn't. `plan` and
 `provision` refuse a different `aks.operator`, even when an earlier attempt
 failed before AKS existed: restore the original operator, or destroy and
-recreate the installation. The upload identity gets no vault access. Run managed
-database commands as the operator or separately grant the installer equivalent
-vault access.
+recreate the installation. The upload identity gets no vault access. Run `plan`,
+`provision`, `setup` and `install` of `ate-system` or `apiserver` as
+`aks.operator`, or as a member if it is a group. Don't grant vault access to
+another identity: until AKS exists, `plan` and `provision` refuse a vault where
+any other principal holds Secrets Officer. `install --component atelet` and `demo` read
+no database credentials.
 The deployment identity also needs `Microsoft.KeyVault/vaults/deploy/action`.
 The vault has an authenticated public endpoint; pods need no Key Vault identity
 or direct vault access. After reconciling the vault and grant, provisioning waits

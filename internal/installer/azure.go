@@ -41,6 +41,10 @@ type App struct {
 	Warn               func(string)
 	Preview            func([]ResourceChange) error
 	ImageCheckProgress func(name string, done bool, err error)
+
+	// importWorkers overrides how many release images import at once; tests
+	// set it, and zero means the default.
+	importWorkers int
 }
 
 type ResourceChange struct {
@@ -366,6 +370,7 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 			a.progress("Provisioning %s PostgreSQL in %s and restricted AKS egress; this can take several minutes", c.Database.Backend, c.DatabaseLocation())
 		}
 	}
+	stop := a.step(ctx, deploymentStep(whatIf, registryOnly))
 	if c.ManagedDatabase() && !registryOnly {
 		// No password reaches this command: the parameters carry a Key Vault
 		// reference (or a preview placeholder), and ARM never returns secure values.
@@ -378,6 +383,7 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 	} else {
 		data, err = a.az(ctx, args...)
 	}
+	stop(err)
 	if err != nil {
 		return err
 	}
@@ -385,6 +391,17 @@ func (a App) provision(ctx context.Context, whatIf, registryOnly bool) error {
 		return a.showPlan(data)
 	}
 	return nil
+}
+
+func deploymentStep(whatIf, registryOnly bool) string {
+	id := "infrastructure."
+	if registryOnly {
+		id += "registry_"
+	}
+	if whatIf {
+		return id + "what_if"
+	}
+	return id + "deployment"
 }
 
 func (a App) showPlan(data []byte) error {

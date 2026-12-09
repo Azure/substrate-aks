@@ -136,7 +136,7 @@ func TestPreparedSourceChecksUntrackedFiles(t *testing.T) {
 func TestUpstreamCommandsPinTargetAndImages(t *testing.T) {
 	c := testConfig(t)
 	r := script(t, reply{contains: "go run ./cmd/ate-setup deploy atelet"})
-	if err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", "deploy", "atelet"); err != nil {
+	if err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", nil, "deploy", "atelet"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -226,7 +226,7 @@ func TestUpstreamRefreshesOwnedRegistryCredentials(t *testing.T) {
 				ownerReply(c), registryReply(c), acrLoginReply(),
 				reply{contains: "go run ./cmd/ate-setup deploy " + component})
 			args := append([]string{"deploy"}, strings.Fields(component)...)
-			if err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", args...); err != nil {
+			if err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", nil, args...); err != nil {
 				t.Fatal(err)
 			}
 			login, deploy := r.calls[len(r.calls)-2], r.calls[len(r.calls)-1]
@@ -259,7 +259,7 @@ func TestUpstreamRegistryLoginFailureStopsDeployment(t *testing.T) {
 	want := errors.New("Azure login expired")
 	r := script(t, accountReply(c), reply{contains: "group exists", output: "true"},
 		ownerReply(c), registryReply(c), reply{contains: "acr login", err: want})
-	err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", "deploy", "ate-system")
+	err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", nil, "deploy", "ate-system")
 	if !errors.Is(err, want) || !strings.Contains(err.Error(), "ACR login failed") {
 		t.Fatalf("login failure was not propagated: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestUpstreamPreservesExternalRegistryCredentials(t *testing.T) {
 					ownerReply(c), registryReply(c))
 			}
 			r := script(t, append(replies, reply{contains: "go run ./cmd/ate-setup deploy ate-system"})...)
-			if err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", "deploy", "ate-system"); err != nil {
+			if err := (App{Config: c, Runner: r}).upstream(t.Context(), "/managed/source", nil, "deploy", "ate-system"); err != nil {
 				t.Fatal(err)
 			}
 			for _, entry := range r.calls[len(r.calls)-1].Env {

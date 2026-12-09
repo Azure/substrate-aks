@@ -355,7 +355,7 @@ func TestPinnedUpstreamFlagsContract(t *testing.T) {
 			command = c
 			return nil, nil
 		})
-		if err := (App{Config: testConfig(t), Runner: r}).upstream(t.Context(), root, args...); err != nil {
+		if err := (App{Config: testConfig(t), Runner: r}).upstream(t.Context(), root, nil, args...); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(command.Args[:3], []string{"go", "run", "./cmd/ate-setup"}) {
