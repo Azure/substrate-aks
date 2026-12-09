@@ -287,7 +287,7 @@ in `westus3`; advertised regions and SKUs were not all deployable. Register
 
 **Acceptance:** fresh Flexible Server installations passed managed bootstrap,
 verified TLS, same-config reprovisioning and durable counter continuity.
-See [operations](operations.md#live-acceptance-and-limitations).
+See [operations](operations.md#managed-postgresql).
 
 Managed modes provision the database in the installation's owned resource group,
 plus an AKS cluster identity and a static Standard egress public IP. Database
