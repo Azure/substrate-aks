@@ -591,12 +591,22 @@ Each full provisioning run records a subscription deployment named
 last successful outputs. Registry and managed PostgreSQL Key Vault runs add
 `substrate-<installation ID>-registry` and `-vault`. `destroy` doesn't remove
 these records. Note the installation ID before `destroy` removes the local
-directory, then delete them:
+directory. List them first; the ID check makes a missing or unreplaced
+placeholder list nothing:
 
 ```sh
-id=<installation ID>
-az deployment sub list --query "[?starts_with(name, 'substrate-$id')].name" --output tsv |
-  xargs -r -n 1 az deployment sub delete --name
+id='<installation ID>'
+subscription='<subscription ID>'
+printf '%s\n' "$id" | grep -Eqix '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' &&
+  az deployment sub list --subscription "$subscription" \
+    --query "[?name=='substrate-$id' || starts_with(name, 'substrate-$id-')].name" \
+    --output tsv | tee substrate-deployments.txt
+```
+
+Check that every listed name belongs to this installation, then delete them:
+
+```sh
+xargs -r -n 1 az deployment sub delete --subscription "$subscription" --name < substrate-deployments.txt
 ```
 
 Managed PostgreSQL servers are created in the installation's resource group,
