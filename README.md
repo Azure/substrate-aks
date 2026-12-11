@@ -281,8 +281,6 @@ cluster, and the CLI is the only supported way to install. Planned work:
 - **Sizing:** configurable system node pool ([#23](https://github.com/Azure/substrate-aks/issues/23)) and control plane
   ([#24](https://github.com/Azure/substrate-aks/issues/24)), local NVMe snapshot disks ([#18](https://github.com/Azure/substrate-aks/issues/18)), and a guard against mixed CPU
   generations ([#12](https://github.com/Azure/substrate-aks/issues/12))
-- **Managed services:** managed Prometheus and Grafana monitoring
-  ([#14](https://github.com/Azure/substrate-aks/pull/14))
 - **Continuous testing:** pull request checks and a scheduled live install on
   AKS ([#27](https://github.com/Azure/substrate-aks/issues/27))
 - **Benchmarks:** upstream's suite and Azure-recommended tests, run on AKS

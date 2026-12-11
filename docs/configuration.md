@@ -390,7 +390,9 @@ creates, as service principals, and to the operator, upload, and optional
 snapshot reader identities, each as its own principal type. A condition that
 only allows specific named principals fails on a new installation, because
 setup creates the managed identities and their object IDs are not known in
-advance. Contributor alone cannot assign roles.
+advance. Contributor alone cannot assign roles. With monitoring enabled, setup
+also assigns the three monitoring roles listed in [managed metrics and
+Grafana](monitoring.md#what-is-provisioned).
 
 Select your subscription before creating a config:
 
