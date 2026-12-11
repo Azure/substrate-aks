@@ -430,6 +430,8 @@ func TestMonitoringWorkerInventoryContract(t *testing.T) {
 				"        values: '%dx5'\n", pod+"-id", pod, point.state, point.class, point.workers)
 		}
 	}
+	// Inventory is checked per pool and state, whatever reporter labels the panel keeps.
+	byState := "max by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state) (" + queries["Workers by state"] + ")"
 	test := fmt.Sprintf(`tests:
   - interval: 1m
     input_series:
@@ -441,7 +443,27 @@ func TestMonitoringWorkerInventoryContract(t *testing.T) {
             value: 4
           - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool",ate_worker_state="at_capacity"}'
             value: 2
-`, series.String(), queries["Workers by state"])
+`, series.String(), byState)
+	// Replicas tally their own caches on their own timers, so under traffic
+	// they can disagree; no reporter's states may add up past the 4-worker pool.
+	var disagree strings.Builder
+	for _, point := range []struct {
+		pod, state string
+		workers    int
+	}{{"ate-api-server-a", "idle", 2}, {"ate-api-server-a", "at_capacity", 2}, {"ate-api-server-b", "idle", 1}, {"ate-api-server-b", "at_capacity", 3}} {
+		fmt.Fprintf(&disagree, "      - series: 'ate_workerpool_workers{service_name=\"ate-api-server\",service_instance_id=%q,pod=%q,"+
+			"ate_workerpool_namespace=\"team\",ate_workerpool_name=\"pool\",ate_worker_state=%q,ate_sandbox_class=\"gvisor\"}'\n"+
+			"        values: '%dx5'\n", point.pod+"-id", point.pod, point.state, point.workers)
+	}
+	test += fmt.Sprintf(`  - interval: 1m
+    input_series:
+%s    promql_expr_test:
+      - expr: %q
+        eval_time: 2m
+        exp_samples:
+          - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool"}'
+            value: 4
+`, disagree.String(), "max by (ate_workerpool_namespace, ate_workerpool_name) (sum without (ate_worker_state) ("+queries["Workers by state"]+"))")
 	// Each ate-controller process reports desired and ready counts for every
 	// pool; after a rollout the old process's series persist alongside the new.
 	var gap strings.Builder
@@ -463,6 +485,27 @@ func TestMonitoringWorkerInventoryContract(t *testing.T) {
         exp_samples:
           - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool"}'
             value: 1
+`, gap.String(), queries["Worker readiness gap"])
+	// A stale old process that last saw every worker ready must not hide the
+	// live process's gap.
+	gap.Reset()
+	for _, point := range []struct {
+		pod, metric string
+		workers     int
+	}{{"ate-controller-old", "ate_workerpool_desired_workers", 4}, {"ate-controller-old", "ate_workerpool_ready_workers", 4},
+		{"ate-controller-new", "ate_workerpool_desired_workers", 4}, {"ate-controller-new", "ate_workerpool_ready_workers", 2}} {
+		fmt.Fprintf(&gap, "      - series: '%s{service_name=\"atecontroller\",service_instance_id=%q,pod=%q,"+
+			"ate_workerpool_namespace=\"team\",ate_workerpool_name=\"pool\"}'\n"+
+			"        values: '%dx5'\n", point.metric, point.pod+"-id", point.pod, point.workers)
+	}
+	test += fmt.Sprintf(`  - interval: 1m
+    input_series:
+%s    promql_expr_test:
+      - expr: %q
+        eval_time: 2m
+        exp_samples:
+          - labels: '{ate_workerpool_namespace="team",ate_workerpool_name="pool"}'
+            value: 2
 `, gap.String(), queries["Worker readiness gap"])
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "workers.yaml"), []byte(test), 0644); err != nil {

@@ -77,12 +77,13 @@ func (a App) monitoringDashboards(i Infrastructure) []object {
 				`histogram_quantile(0.95, sum by (le, ate_router_resume) (rate(atenet_router_route_duration_seconds_bucket[5m])))`},
 		}},
 		{"Workers and actor lifecycle", []applicationMetric{
-			{11, "Workers by state", "short", "Pool namespace and name identify a pool together.",
-				// Every api-server replica reports the full inventory.
-				`sum by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state) (max by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state, ate_sandbox_class) (ate_workerpool_workers))`},
+			{11, "Workers by state", "short", "Pool namespace and name identify a pool together. Each api-server replica reports the full inventory from its own cache, so series are per reporting instance and can briefly disagree.",
+				// Combining per-state values across replicas mixes snapshots taken at different times.
+				`sum by (ate_workerpool_namespace, ate_workerpool_name, ate_worker_state, service_instance_id) (ate_workerpool_workers)`},
 			{12, "Worker readiness gap", "short", "Desired minus ready workers; a sustained positive gap indicates undelivered capacity.",
-				// Every ate-controller process reports every pool, and a rollout overlaps old and new processes.
-				`max by (ate_workerpool_namespace, ate_workerpool_name) (ate_workerpool_desired_workers) - max by (ate_workerpool_namespace, ate_workerpool_name) (ate_workerpool_ready_workers)`},
+				// Every ate-controller process reports every pool, and a rollout overlaps old and new processes;
+				// subtracting within each process keeps a stale process from hiding a live gap.
+				`max by (ate_workerpool_namespace, ate_workerpool_name) (ate_workerpool_desired_workers - ate_workerpool_ready_workers)`},
 			{7, "Actor lifecycle p95 latency", "s", "Includes success and failure; use the failure-rate panel to interpret it.",
 				`histogram_quantile(0.95, sum by (le, ate_actor_operation_name) (rate(ate_actor_lifecycle_operation_duration_seconds_bucket[5m])))`},
 			{8, "Actor lifecycle failures", "ops", "Only recorded failures. An absent series is not proof of successful collection.",
