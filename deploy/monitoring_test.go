@@ -71,6 +71,7 @@ func TestMonitoringCollectorPipeline(t *testing.T) {
 	// Only the test adds an HTTP receiver, allowing standard OTLP/JSON injection
 	// without adding SDK dependencies to the installer.
 	config = strings.Replace(config, "protocols:\n", "protocols:\n      http:\n        endpoint: 0.0.0.0:4318\n", 1)
+	path = filepath.Join(dir, "collector-http.yaml")
 	if err := os.WriteFile(path, []byte(config), 0644); err != nil {
 		t.Fatal(err)
 	}
