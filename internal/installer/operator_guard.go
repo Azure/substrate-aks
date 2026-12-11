@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+// keyVaultSecretsOfficerRole is the role infra/vault.bicep grants aks.operator on the database vault.
+const keyVaultSecretsOfficerRole = "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"
+
+var errOperatorChanged = errors.New("aks.operator differs from the existing installation; restore its original objectId and principalType. Operator changes require a separately reviewed migration")
+
 type clusterState struct {
 	Name                 string
 	DisableLocalAccounts bool
@@ -85,29 +90,90 @@ func (a App) guardOperator(ctx context.Context) (*clusterState, error) {
 		if err := json.Unmarshal(data, &record); err != nil {
 			return nil, err
 		}
-		id, present := record.Properties.Parameters["operatorObjectId"]
-		if !present {
-			return nil, errors.New("existing infrastructure deployment has no operator parameter; authentication consistency is unverified")
-		}
-		kind, present := record.Properties.Parameters["operatorPrincipalType"]
-		if !present {
-			return nil, errors.New("existing infrastructure deployment has no operator principal type; authentication consistency is unverified")
-		}
-		var objectID, principalType *string
-		if err := json.Unmarshal(id.Value, &objectID); err != nil {
-			return nil, fmt.Errorf("reading deployed operator object ID: %w", err)
-		}
-		if err := json.Unmarshal(kind.Value, &principalType); err != nil {
-			return nil, fmt.Errorf("reading deployed operator principal type: %w", err)
-		}
-		if objectID == nil || principalType == nil {
-			return nil, errors.New("existing infrastructure deployment has null operator parameters; authentication consistency is unverified")
-		}
-		operator := a.Config.AKS.Operator
-		if operator == nil && *objectID != "" || operator != nil && (!strings.EqualFold(operator.ObjectID, *objectID) || operator.PrincipalType != *principalType) {
-			return nil, errors.New("aks.operator differs from the existing installation; restore its original objectId and principalType. Operator changes require a separately reviewed migration")
+		if err := a.checkDeployedOperator("existing infrastructure deployment", record.Properties.Parameters); err != nil {
+			return nil, err
 		}
 		return &cluster, nil
 	}
-	return nil, nil
+	if !a.Config.ManagedDatabase() {
+		return nil, nil
+	}
+	// The database vault grants aks.operator before AKS exists, so an earlier failed run may already have granted another operator.
+	return nil, a.guardVaultOperator(ctx)
+}
+
+// guardVaultOperator refuses when anyone other than aks.operator holds Key Vault
+// Secrets Officer on an existing database vault. It reads the role assignments
+// themselves because ARM prunes old deployment records.
+func (a App) guardVaultOperator(ctx context.Context) error {
+	c := a.Config
+	unverified := fmt.Sprintf("cannot verify the operator of database Key Vault %s; check that you can read the vault and its role assignments in resource group %s, then retry",
+		c.databaseVaultName(), c.Azure.ResourceGroup)
+	// Read the vault directly: the resource list index can lag a vault created moments ago.
+	data, err := a.az(ctx, "resource", "show", "--ids", c.databaseVaultID(), "--query", "id")
+	if err != nil {
+		if resourceNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("%s: %w", unverified, err)
+	}
+	var vault string
+	if err := json.Unmarshal(data, &vault); err != nil || vault == "" {
+		return errors.New(unverified + ": invalid vault response")
+	}
+	// Filling names calls Microsoft Graph, which conditional access may block.
+	data, err = a.az(ctx, "role", "assignment", "list", "--scope", c.databaseVaultID(),
+		"--role", keyVaultSecretsOfficerRole, "--query", "[].principalId",
+		"--fill-principal-name", "false", "--fill-role-definition-name", "false")
+	if err != nil {
+		return fmt.Errorf("%s: %w", unverified, err)
+	}
+	var principals []string
+	if err := json.Unmarshal(data, &principals); err != nil || principals == nil {
+		return errors.New(unverified + ": invalid role assignment listing")
+	}
+	for _, principal := range principals {
+		if c.AKS.Operator == nil || !strings.EqualFold(principal, c.AKS.Operator.ObjectID) {
+			return fmt.Errorf("%w. Principal %s holds Key Vault Secrets Officer on database Key Vault %s; if that grant was added by hand, remove it and retry",
+				errOperatorChanged, principal, c.databaseVaultName())
+		}
+	}
+	return nil
+}
+
+// resourceNotFound reports whether az failed only because the resource doesn't
+// exist, not because its resource group is missing or it couldn't be read.
+func resourceNotFound(err error) bool {
+	for _, line := range strings.Split(err.Error(), "\n") {
+		if strings.TrimSpace(line) == "Code: ResourceNotFound" || strings.HasPrefix(line, "ERROR: (ResourceNotFound)") {
+			return true
+		}
+	}
+	return false
+}
+
+func (a App) checkDeployedOperator(source string, parameters map[string]struct{ Value json.RawMessage }) error {
+	id, present := parameters["operatorObjectId"]
+	if !present {
+		return fmt.Errorf("%s has no operator parameter; authentication consistency is unverified", source)
+	}
+	kind, present := parameters["operatorPrincipalType"]
+	if !present {
+		return fmt.Errorf("%s has no operator principal type; authentication consistency is unverified", source)
+	}
+	var objectID, principalType *string
+	if err := json.Unmarshal(id.Value, &objectID); err != nil {
+		return fmt.Errorf("reading deployed operator object ID: %w", err)
+	}
+	if err := json.Unmarshal(kind.Value, &principalType); err != nil {
+		return fmt.Errorf("reading deployed operator principal type: %w", err)
+	}
+	if objectID == nil || principalType == nil {
+		return fmt.Errorf("%s has null operator parameters; authentication consistency is unverified", source)
+	}
+	operator := a.Config.AKS.Operator
+	if operator == nil && *objectID != "" || operator != nil && (!strings.EqualFold(operator.ObjectID, *objectID) || operator.PrincipalType != *principalType) {
+		return errOperatorChanged
+	}
+	return nil
 }

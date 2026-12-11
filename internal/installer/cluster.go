@@ -411,11 +411,29 @@ func (a App) Install(ctx context.Context, component string) error {
 	if err != nil {
 		return err
 	}
+	return a.deploy(ctx, root, fp, component, i, sandbox)
+}
+
+// deploy performs Install's cluster writes once its preflight checks pass.
+func (a App) deploy(ctx context.Context, root, fp, component string, i Infrastructure, sandbox []byte) error {
+	// atelet only rolls out the DaemonSet, so it needs no database credentials.
+	// The others read them before the checkpoint, so a Key Vault failure leaves
+	// the recorded phase unchanged.
+	var databaseEnv []string
+	if component != "atelet" {
+		if err := a.bootstrapDatabase(ctx, root, i.Database); err != nil {
+			return err
+		}
+		var err error
+		if databaseEnv, err = a.databaseEnvironment(ctx, i.Database); err != nil {
+			return err
+		}
+	}
 	a.progress("Recording the installation checkpoint")
 	if err := a.recordInstall(ctx, fp, "installing:"+component); err != nil {
 		return err
 	}
-	if err := a.upstream(ctx, root, "deploy", component); err != nil {
+	if err := a.upstream(ctx, root, databaseEnv, "deploy", component); err != nil {
 		return err
 	}
 	a.progress("Configuring the microVM sandbox")
@@ -449,12 +467,17 @@ func (a App) Demo(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return a.upstream(ctx, root, "deploy", "demo", "counter-microvm")
+	// The demo talks to the running API and needs no database credentials.
+	return a.upstream(ctx, root, nil, "deploy", "demo", "counter-microvm")
 }
 
 func (a App) Status(ctx context.Context) error {
-	if _, err := a.infrastructure(ctx); err != nil {
+	i, err := a.infrastructure(ctx)
+	if err != nil {
 		return err
+	}
+	if i.Database != nil {
+		a.progress("Managed PostgreSQL: %s, %s, database %s (AKS egress %s)", i.Database.Backend, i.Database.Host, i.Database.Name, i.Database.EgressIP)
 	}
 	if err := a.credentials(ctx); err != nil {
 		return err
@@ -463,7 +486,7 @@ func (a App) Status(ctx context.Context) error {
 		return err
 	}
 	a.progress("Fetching Substrate pods and persistent volumes")
-	_, err := a.runKubectl(ctx, nil, true, "get", "pods,pvc", "--namespace=ate-system", "--output=wide")
+	_, err = a.runKubectl(ctx, nil, true, "get", "pods,pvc", "--namespace=ate-system", "--output=wide")
 	return err
 }
 

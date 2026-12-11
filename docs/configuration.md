@@ -34,6 +34,7 @@ checked once the region is known, before anything is created.
 | Node size | `Standard_D4s_v6` for the system node and the microVM worker (count 1); see [microVM worker pool](#microvm-worker-pool) |
 | AKS API access | Your detected public IPv4 address, restricted to `/32` |
 | Snapshot inspection | Disabled unless requested |
+| PostgreSQL | `bundled`; managed `flexible-server` is opt-in |
 
 Each installation is saved as `installations/NAME/installation.json` in the
 installer's home directory, a per-user state directory:
@@ -67,6 +68,9 @@ placeholders are not valid deployment values.
       "resourceGroup": "created",
       "cluster": "created"
     }
+  },
+  "database": {
+    "backend": "bundled"
   },
   "azure": {
     "subscriptionId": "YOUR_SUBSCRIPTION_UUID",
@@ -212,17 +216,160 @@ This guard is for Substrate's own microVM runtime; AKS's managed Kata VM
 isolation v2 runtime for pod sandboxing, which substrate-aks doesn't use,
 [supports a narrower list of `_v6` families](https://learn.microsoft.com/azure/aks/agent-sandbox-cluster-extension?pivots=sandbox-kata).
 
+## PostgreSQL backend
+
+Choose during guided setup, or when creating a new installation:
+
+```sh
+bin/substrate-aks init flex --database flexible-server --database-location westus3
+```
+
+The selection is saved in the new installation record:
+
+```json
+"database": {
+  "backend": "flexible-server",
+  "location": "westus3",
+  "sku": {
+    "name": "Standard_D2ads_v5",
+    "tier": "GeneralPurpose"
+  }
+}
+```
+
+`setup` accepts the same flags only when it creates a new installation;
+`setup NAME` rejects them for a saved installation, whose record is authoritative.
+Records without `database` use bundled PostgreSQL.
+
+| `database.backend` | Initial profile |
+| --- | --- |
+| `bundled` (default) | Kubernetes PostgreSQL; existing certificates and Azure Disk behavior unchanged |
+| `flexible-server` | PostgreSQL 17, `database.sku` (default General Purpose `Standard_D2ads_v5`), 32 GiB, seven-day locally redundant backups, no HA |
+
+`database.sku` sets the Flexible Server compute size. `name` is an Azure SKU
+name such as `Standard_D4ads_v5`, and `tier` is `Burstable`, `GeneralPurpose`, or
+`MemoryOptimized`. The region check requires the subscription to offer that SKU
+in that tier. New installations save the default explicitly, and a record without
+`database.sku` loads with it. To choose another size, edit the saved record after
+`init` and before the first `setup`. The SKU can't change once the server exists:
+`plan` and `provision` compare its name and tier with the resource group's
+`substrate-aks-database-sku` and `substrate-aks-database-sku-tier` tags and stop
+on a difference. Direct Bicep
+deployments set the same values with the `databaseSkuName` and `databaseSkuTier`
+parameters of `infra/main.bicep`.
+
+Optional `database.location` defaults to `azure.location` and applies only to
+managed backends. It can differ from AKS, with cross-region latency and transfer
+cost implications. `init` and `setup` check subscription-specific regional
+capabilities for PostgreSQL 17 and the selected backend's fixed compute profile
+before saving a new installation or starting setup stages. Full `plan` and `provision`
+repeat this read-only check; registry-only operations do not require database
+availability. If Azure no longer advertises the profile, an existing installation
+can continue with a warning only after its deployment outputs and actual database
+resource ID, region and ownership are verified. Group tags alone are insufficient;
+missing resources, invalid responses and API access failures remain errors.
+Backend/region immutability checks still apply. For new interactive installations,
+the managed database picker offers only service regions whose subscription
+capabilities advertise the required profile. Azure answers each region
+separately, so Flexible Server discovery (about 50 regions) can take up to a
+minute; setup shows it as a timed check. Discovery runs only for the selected
+managed backend, never for bundled PostgreSQL or `--yes`. It uses up to four
+concurrent read-only checks and fails explicitly
+on API or malformed-response errors; it never falls back to the general region
+catalog. Accessible mode prints the eligible choices. A picked region is not
+checked again immediately; the validation checklist rechecks the saved region
+before billing approval. Regions given by flags are checked before saving.
+Other validation failures stop noninteractive commands and saved installations;
+no region is changed without user selection. Advertised support does **not**
+guarantee quota, live SKU capacity or successful provisioning. Live SQL probes succeeded
+in `westus3`; advertised regions and SKUs were not all deployable. Register
+`Microsoft.DBforPostgreSQL` in the target subscription before provisioning.
+
+**Acceptance:** fresh Flexible Server installations passed managed bootstrap,
+verified TLS, same-config reprovisioning and durable counter continuity.
+See [operations](operations.md#managed-postgresql).
+
+Managed modes provision the database in the installation's owned resource group,
+plus an AKS cluster identity and a static Standard egress public IP. Database
+public endpoints accept only that AKS egress IPv4, not all Azure services and
+not the operator's AKS API CIDR. Bootstrap runs inside AKS. All database
+connections use hostname/certificate verification (`sslmode=verify-full`).
+These resources add compute, storage, backup, Key Vault and IP charges.
+
+**Fresh installations only.** Backend/region changes after provisioning are
+rejected before deployment. No migration, database adoption, password rotation,
+or production-readiness claim is included.
+
+**No downgrades.** Managed PostgreSQL installations need this version of the
+installer or newer. Earlier versions can read a bundled installation's record
+but can't find the `-run-<hex>` infrastructure deployments that provisioning
+now records (see [Retry and teardown](operations.md#retry-and-teardown)).
+
+The pinned application does not acquire/renew Entra database tokens. Flexible
+Server therefore uses generated passwords, separate owner/runtime logins and
+least-privilege roles. An installer-owned Standard Key Vault is the credential
+authority for Flexible Server. Credentials are **not** in
+`installation.json` or persisted to local parameter/state files. The vault name
+is derived from the subscription, group and installation ID; keep the saved
+installation for retries.
+Provisioning uses an ARM Key Vault secret reference. Bootstrap and application
+installation retrieve secrets into process memory and use the existing temporary
+bootstrap Secret and upstream application Secret/environment integration.
+Kubernetes Secrets and application passwords remain; this is not passwordless
+database authentication or CSI integration.
+
+The AKS operator (`aks.operator`) receives **Key Vault Secrets Officer on this
+vault only**, not a subscription-wide grant. Its cluster admin role already
+exposes the application's database credentials, but the vault also holds the
+PostgreSQL admin password, which cluster admin alone doesn't. `plan` and
+`provision` refuse a different `aks.operator`, even when an earlier attempt
+failed before AKS existed: restore the original operator, or destroy and
+recreate the installation. The upload identity gets no vault access. Run `plan`,
+`provision`, `setup` and `install` of `ate-system` or `apiserver` as
+`aks.operator`, or as a member if it is a group. Don't grant vault access to
+another identity: until AKS exists, `plan` and `provision` refuse a vault where
+any other principal holds Secrets Officer. `install --component atelet` and `demo` read
+no database credentials.
+The deployment identity also needs `Microsoft.KeyVault/vaults/deploy/action`.
+The vault has an authenticated public endpoint; pods need no Key Vault identity
+or direct vault access. After reconciling the vault and grant, provisioning waits
+up to three minutes for recognized RBAC/DNS propagation errors, with cancellation
+support. Other access errors fail immediately. The readiness probe lists only
+secret identifiers, so access diagnostics remain visible; password reads and
+writes still suppress subprocess output.
+Missing credentials after database deployment submission fail rather than
+generating replacement passwords. Do not edit the vault's `database-credentials`
+secret to rotate passwords; database changes and application rollouts must be
+coordinated, and automatic rotation is not implemented.
+
+**Resource-group teardown deletes the managed server, but Azure may keep its
+backup for up to five days after deletion**
+([restore a deleted server](https://learn.microsoft.com/azure/postgresql/backup-restore/how-to-restore-deleted-server)).
+The installer neither deletes that backup nor offers a restore, and provides no
+other recovery workflow.
+The database, even in a different region from AKS, and its vault are in the
+installation's resource group, so `destroy` deletes them before removing the
+local installation. If group deletion fails, `destroy` reports the
+error and keeps the local installation for a retry. The vault and its secrets are soft-deleted
+with seven-day retention (purge protection is off); teardown does not purge
+them. A new installation gets a new ID and therefore a different vault name,
+even with the same installation name. A managed-database installation can't be
+reused after its resource group is deleted outside the installer; see
+[retry and teardown](operations.md#retry-and-teardown).
+
 ## Azure identity and permissions
 
 The operator needs permission to list resource groups, create subscription-scope
-deployments, provision the resources, and assign roles. Use **Owner**, or
+deployments, provision the resources (including the selected managed PostgreSQL
+server and its Key Vault), and assign roles. Use **Owner**, or
 **Contributor** plus **User Access Administrator** or **Role Based Access
 Control Administrator**, on the subscription. A Role Based Access Control
 Administrator assignment must not carry a condition that excludes the roles
 setup assigns (`AcrPush`, `AcrPull`, `Container Registry Data Importer and Data
 Reader`, `Storage Blob Data Contributor`, `Storage Blob Data Reader`, and
-`Azure Kubernetes Service RBAC Cluster Admin`), the principal types it assigns
-them to, or those principals. Setup assigns roles to the managed identities it
+`Azure Kubernetes Service RBAC Cluster Admin`, plus `Key Vault Secrets Officer`
+and `Network Contributor` with managed PostgreSQL), the principal types it
+assigns them to, or those principals. Setup assigns roles to the managed identities it
 creates, as service principals, and to the operator, upload, and optional
 snapshot reader identities, each as its own principal type. A condition that
 only allows specific named principals fails on a new installation, because
