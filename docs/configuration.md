@@ -35,6 +35,7 @@ checked once the region is known, before anything is created.
 | AKS API access | Your detected public IPv4 address, restricted to `/32` |
 | Snapshot inspection | Disabled unless requested |
 | PostgreSQL | `bundled`; managed `flexible-server` is opt-in |
+| Monitoring | Disabled; `--monitoring` opts in managed Prometheus and Standard Grafana |
 
 Each installation is saved as `installations/NAME/installation.json` in the
 installer's home directory, a per-user state directory:
@@ -216,6 +217,21 @@ This guard is for Substrate's own microVM runtime; AKS's managed Kata VM
 isolation v2 runtime for pod sandboxing, which substrate-aks doesn't use,
 [supports a narrower list of `_v6` families](https://learn.microsoft.com/azure/aks/agent-sandbox-cluster-extension?pivots=sandbox-kata).
 
+## Managed monitoring
+
+For a new installation, use `init --monitoring` or `setup --monitoring`.
+Optional `--monitoring-location REGION` sets `monitoring.location`; otherwise
+monitoring uses `azure.location`. Saved configuration uses
+`"monitoring": {"enabled": true}`. Omitted settings preserve disabled exporters
+and do not provision monitoring resources.
+
+Choose before provisioning, including registry bootstrap. Mode/region changes
+after provisioning are rejected. Monitoring adds charges and is deleted with the
+installation's resource group. The configured upload identity receives
+instance-scoped Grafana Admin; Grafana reads metrics using its managed identity.
+See [managed metrics and Grafana](monitoring.md) for collection, dashboards,
+permissions, troubleshooting and current limits.
+
 ## PostgreSQL backend
 
 Choose during guided setup, or when creating a new installation:
@@ -374,7 +390,9 @@ creates, as service principals, and to the operator, upload, and optional
 snapshot reader identities, each as its own principal type. A condition that
 only allows specific named principals fails on a new installation, because
 setup creates the managed identities and their object IDs are not known in
-advance. Contributor alone cannot assign roles.
+advance. Contributor alone cannot assign roles. With monitoring enabled, setup
+also assigns the three monitoring roles listed in [managed metrics and
+Grafana](monitoring.md#what-is-provisioned).
 
 Select your subscription before creating a config:
 

@@ -471,7 +471,7 @@ func TestManagedProvisionSecretTransportAndRegistryExclusion(t *testing.T) {
 						continue
 					}
 					var vault struct {
-						Parameters map[string]struct{ Value string }
+						Parameters map[string]struct{ Value any }
 					}
 					if err := json.Unmarshal(call.Input, &vault); err != nil {
 						t.Fatal(err)
@@ -811,7 +811,7 @@ func TestOnlyDatabaseConsumersReadCredentials(t *testing.T) {
 			if component == "atelet" {
 				r = noVaultRunner{t, vault}
 			}
-			if err := (App{Config: c, Runner: r}).deploy(t.Context(), root, "fp", component, i, sandbox); err != nil {
+			if _, err := (App{Config: c, Runner: r}).deploy(t.Context(), root, "fp", component, i, sandbox); err != nil {
 				t.Fatal(err)
 			}
 			checkpoint, deploy := -1, -1

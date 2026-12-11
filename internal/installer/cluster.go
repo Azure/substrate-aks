@@ -366,82 +366,97 @@ func (a App) recordInstall(ctx context.Context, fp, phase string) error {
 	return err
 }
 
-func (a App) Install(ctx context.Context, component string) error {
+// Install returns the monitoring dashboard URL, or "" without monitoring. The
+// URL comes from the infrastructure validated before deployment, so nothing
+// after the deployed record can fail a completed installation.
+func (a App) Install(ctx context.Context, component string) (string, error) {
 	a.progress("Validating image and runtime asset configuration")
 	if component != "ate-system" && component != "atelet" && component != "apiserver" {
-		return errors.New("component must be ate-system, atelet or apiserver")
+		return "", errors.New("component must be ate-system, atelet or apiserver")
 	}
 	if err := a.Config.ValidateInstall(); err != nil {
-		return err
+		return "", err
 	}
 	i, err := a.infrastructure(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// The read-only install guard runs before the pinned source is fetched, so
 	// an installation from another revision is told upgrades are unsupported
 	// instead of failing on that revision's layout.
 	if err := a.credentials(ctx); err != nil {
-		return err
+		return "", err
 	}
 	fp := fingerprint(a.Config, i)
 	if err := a.guardInstall(ctx, fp, component); err != nil {
-		return err
+		return "", err
 	}
 	if err := a.CheckImages(ctx); err != nil {
-		return err
+		return "", err
 	}
 	root, err := a.prepare(ctx, i)
 	if err != nil {
-		return err
+		return "", err
 	}
 	sandbox, blobs, err := sandboxManifest(root, a.Config.Substrate.Runtime.AssetsDir, i)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := a.checkCluster(ctx); err != nil {
-		return err
+		return "", err
 	}
 	if err := a.checkKVM(ctx); err != nil {
-		return err
+		return "", err
 	}
 	stop := a.step(ctx, "install.assets_upload")
 	err = a.uploadAssets(ctx, i, blobs)
 	stop(err)
 	if err != nil {
-		return err
+		return "", err
 	}
 	return a.deploy(ctx, root, fp, component, i, sandbox)
 }
 
 // deploy performs Install's cluster writes once its preflight checks pass.
-func (a App) deploy(ctx context.Context, root, fp, component string, i Infrastructure, sandbox []byte) error {
+func (a App) deploy(ctx context.Context, root, fp, component string, i Infrastructure, sandbox []byte) (string, error) {
 	// atelet only rolls out the DaemonSet, so it needs no database credentials.
 	// The others read them before the checkpoint, so a Key Vault failure leaves
 	// the recorded phase unchanged.
 	var databaseEnv []string
 	if component != "atelet" {
 		if err := a.bootstrapDatabase(ctx, root, i.Database); err != nil {
-			return err
+			return "", err
 		}
 		var err error
 		if databaseEnv, err = a.databaseEnvironment(ctx, i.Database); err != nil {
-			return err
+			return "", err
 		}
 	}
 	a.progress("Recording the installation checkpoint")
 	if err := a.recordInstall(ctx, fp, "installing:"+component); err != nil {
-		return err
+		return "", err
+	}
+	if err := a.installMetricsCollector(ctx); err != nil {
+		return "", err
 	}
 	if err := a.upstream(ctx, root, databaseEnv, "deploy", component); err != nil {
-		return err
+		return "", err
 	}
 	a.progress("Configuring the microVM sandbox")
 	if _, err := a.kubectl(ctx, sandbox, "apply", "-f", "-"); err != nil {
-		return err
+		return "", err
+	}
+	if err := a.configureGrafana(ctx, i); err != nil {
+		return "", err
 	}
 	a.progress("Recording the completed installation")
-	return a.recordInstall(ctx, fp, "deployed")
+	if err := a.recordInstall(ctx, fp, "deployed"); err != nil {
+		return "", err
+	}
+	if i.Monitoring == nil {
+		return "", nil
+	}
+	return strings.TrimSuffix(i.Monitoring.GrafanaEndpoint, "/") + "/d/substrate-aks-overview", nil
 }
 
 func (a App) Prepare(ctx context.Context) (string, error) {
@@ -479,15 +494,26 @@ func (a App) Status(ctx context.Context) error {
 	if i.Database != nil {
 		a.progress("Managed PostgreSQL: %s, %s, database %s (AKS egress %s)", i.Database.Backend, i.Database.Host, i.Database.Name, i.Database.EgressIP)
 	}
+	if i.Monitoring != nil {
+		a.progress("Grafana: %s/d/substrate-aks-overview", strings.TrimSuffix(i.Monitoring.GrafanaEndpoint, "/"))
+	}
 	if err := a.credentials(ctx); err != nil {
 		return err
 	}
 	if err := a.installedRevisions(ctx); err != nil {
 		return err
 	}
+	// The PodMonitor API can be missing after an interrupted install or when
+	// the metrics add-on is disabled, so it must not hide pods and PVCs.
+	var monitoringErr error
+	if i.Monitoring != nil {
+		if _, err := a.runKubectl(ctx, nil, true, "get", "deployments,podmonitors.azmonitoring.coreos.com", "--namespace=ate-system"); err != nil {
+			monitoringErr = fmt.Errorf("listing monitoring workloads: %w", err)
+		}
+	}
 	a.progress("Fetching Substrate pods and persistent volumes")
 	_, err = a.runKubectl(ctx, nil, true, "get", "pods,pvc", "--namespace=ate-system", "--output=wide")
-	return err
+	return errors.Join(monitoringErr, err)
 }
 
 // installedRevisions reports what the cluster's install record says was
